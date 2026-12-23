@@ -53,8 +53,13 @@ Install the version of each mod that works with your copy of KSP. Billow was dev
 
 | | |
 |---|---|
-| ![Crash](images/crash.jpg) | ![Landing dust](images/dust.jpg) |
-| ![Splash](images/splash.jpg) | ![Re-entry](images/reentry.jpg) |
+| ![Lift-off](images/liftoff.jpg) Lift-off | ![Wheel dust](images/wheels.jpg) Dust from each tyre |
+| ![Explosion](images/crash.jpg) Explosion | ![Smoke column](images/column.jpg) The smoke it leaves |
+| ![Landing on Duna](images/dust.jpg) Landing on Duna | ![Landing on the Mun](images/mun.jpg) Landing on the Mun, without air |
+| ![Crash at sea](images/splash.jpg) Crash at sea | ![Re-entry trails](images/reentry.jpg) Re-entry trails |
+| ![Re-entry](images/plasma.jpg) Re-entry up close (the purple glow is Firefly) | |
+
+Version 1.1.2, picture quality 200. The standard setting is 150.
 
 ## Settings
 
