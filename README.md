@@ -4,7 +4,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 ![Launch](images/launch.jpg)
 
-**[Download Billow-1.0.0.zip](https://github.com/Enutcase/Billow/raw/main/Billow-1.0.0.zip)**
+**[Download Billow-1.0.0.zip](https://github.com/Enutcase/Billow/releases/download/v1.0.0/Billow-1.0.0.zip)**
 
 ## Before you install
 
