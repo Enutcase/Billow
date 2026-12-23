@@ -4,7 +4,7 @@ namespace Billow
     // Other mods stay installed and unchanged on disk; these only stop the smoke that Billow draws instead
     static class Hooks
     {
-        static bool done; static FieldInfo rate, fx, parts, sys, bound; public static readonly Dictionary<Vessel, Vector3> wakes = new Dictionary<Vessel, Vector3>();   // rate, size, time
+        static bool done; static FieldInfo rate, fx, parts, sys, bound, still; public static readonly Dictionary<Vessel, Vector3> wakes = new Dictionary<Vessel, Vector3>();   // rate, size, time
         public static void Apply()
         {
             if (done) return; done = true; var h = new Harmony("Billow");
@@ -18,7 +18,7 @@ namespace Billow
             Try("Volumetric Explosion FX", () => LinkBlasts(h)); Try("splashes", () => { var m = AccessTools.Method(typeof(PartBuoyancy), "ReportSplashDown"); if (m == null) throw new Exception("not found"); h.Patch(m, prefix: new HarmonyMethod(typeof(Hooks), nameof(Entered))); }); Try("explosion sounds", () => Sound.Link(h));
             Try("Firefly", () =>
             {
-                var t = AccessTools.TypeByName("Firefly.AtmoFxModule"); rate = AccessTools.Field(t, "desiredRate"); fx = AccessTools.Field(t, "fxVessel"); var v = AccessTools.TypeByName("Firefly.AtmoFxVessel"); parts = AccessTools.Field(v, "allParticles"); bound = AccessTools.Field(v, "vesselBoundRadius"); sys = AccessTools.Field(AccessTools.TypeByName("Firefly.FxParticleSystem"), "system");
+                var t = AccessTools.TypeByName("Firefly.AtmoFxModule"); rate = AccessTools.Field(t, "desiredRate"); fx = AccessTools.Field(t, "fxVessel"); var v = AccessTools.TypeByName("Firefly.AtmoFxVessel"); parts = AccessTools.Field(v, "allParticles"); bound = AccessTools.Field(v, "vesselBoundRadius"); still = AccessTools.Field(v, "areParticlesKilled"); sys = AccessTools.Field(AccessTools.TypeByName("Firefly.FxParticleSystem"), "system");
                 if (rate == null || fx == null || parts == null || sys == null || bound == null) throw new Exception("fields changed"); h.Patch(AccessTools.Method(t, "UpdateParticleSystems"), postfix: new HarmonyMethod(typeof(Hooks), nameof(Wake)));
             });
         }
@@ -109,7 +109,8 @@ namespace Billow
         static void Wake(object __instance)
         {
             if (!Core.Working || !Options.air) return; var m = (VesselModule)__instance; float r = (float)rate.GetValue(__instance); object f = fx.GetValue(__instance); if (f == null) return;
-            var d = (IDictionary)parts.GetValue(f); if (!d.Contains("Smoke")) return; var ps = sys.GetValue(d["Smoke"]) as ParticleSystem; if (ps == null) return; var em = ps.emission; em.rateOverTime = 0; if (r > 0.004f) wakes[m.Vessel] = new Vector3(r, (float)bound.GetValue(f), Time.time);
+            var d = (IDictionary)parts.GetValue(f); if (!d.Contains("Smoke")) return; var ps = sys.GetValue(d["Smoke"]) as ParticleSystem; if (ps == null) return; var em = ps.emission; em.rateOverTime = 0; if (still != null && (bool)still.GetValue(f)) { wakes.Remove(m.Vessel); return; }   // too cool for Firefly: it stops there and leaves its last rate standing, which kept a climbing rocket "hot" up to space
+            if (r > 0.004f) wakes[m.Vessel] = new Vector3(r, (float)bound.GetValue(f), Time.time);
         }
     }
     static class Options
