@@ -117,11 +117,11 @@ namespace Billow
         {
             Fuel f = g[0].fuel; if (Options.noTrail.Contains(f.name)) return; float th = 0, md = 0; Vector3 p = Vector3.zero, d = Vector3.zero; foreach (var x in g) { th += x.thrust; md += x.mdot; p += x.pos * x.thrust; d += x.dir * x.thrust; } p /= th; d = d.normalized; float r = 0; foreach (var x in g) r = Mathf.Max(r, Vector3.ProjectOnPlane(x.pos - p, d).magnitude + x.r0);
             double alt = (p - (Vector3)origin).magnitude - body.Radius; if (alt > body.atmosphereDepth) return; Vector3d wp = p; Vector3 vel = Speed(g[0].part);
-            float u = Mathf.Sqrt(vel.sqrMagnitude + 45 * 45); double pa = body.GetPressure(alt) * 1000, temp = body.GetTemperature(alt); float ice = f.Ice(pa, temp);
+            float u = Mathf.Sqrt(vel.sqrMagnitude + 45 * 45); double pa = body.GetPressure(alt) * 1000, temp = body.GetTemperature(alt); float ice = f.Ice(pa, temp), left = Options.Left(pa / 101325); if (left < 0.002f) return;   // almost no air: nothing holds the smoke together, only the flame is left
             float damp = Mathf.InverseLerp(5000, 11000, (float)pa) * Mathf.InverseLerp(52000, 34000, (float)pa); float wet = md * f.water * 9 * Mathf.Pow(75f / 9, ice) * Mathf.Lerp(1, 3.2f, Mathf.InverseLerp(3.7f, 1.7f, Mathf.Log10((float)Math.Max(pa, 1)))) / u, wl = 0.9f * Mathf.Pow(Mathf.Lerp(9, 95, damp) / 0.9f, ice); float burn = f.name == "solid" ? 1 : Mathf.Lerp(2.4f, 1, (float)pa / 40000);   // thin air: less of the soot burns off
             float room = 600, down = -Vector3.Dot(d, (p - (Vector3)origin).normalized); var home = g[0].part != null ? g[0].part.vessel : null; if (down > 0.05f && home != null && home.heightFromTerrain >= 0) room = Mathf.Clamp(home.heightFromTerrain / down * 0.9f, 0.5f, 600);   // not into the ground
             float spin = home != null && !home.packed && home.rootPart != null && home.rootPart.rb != null ? Vector3.Dot(home.rootPart.rb.angularVelocity, d) : 0, twist = Rules.Coil(spin);
-            Feed(Find(f.name, g.Select(x => x.id)), p + d * (r * 0.6f), vel, d, r, th / u, md * f.soot * burn / u, wet, f.sootLife, wl, f.glow, Dying(g, f.ash), 0, g.Select(x => x.id), 1, Bell(th, pa), room, default(Vector3), 0, 0, twist * Rules.exhaust, default(Color), Rules.Rate(spin, u));
+            Feed(Find(f.name, g.Select(x => x.id)), p + d * (r * 0.6f), vel, d, r, th / u, md * f.soot * burn / u * left, wet * left, f.sootLife, wl, f.glow, Dying(g, f.ash), 0, g.Select(x => x.id), 1, Bell(th, pa), room, default(Vector3), 0, 0, twist * Rules.exhaust, default(Color), Rules.Rate(spin, u));
         }
         public static string airNote = ""; public static string windNote => Weather.note;
         void Trim()   // keep within what the graphics card is given

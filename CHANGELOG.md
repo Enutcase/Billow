@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.2 (2026-12-23)
+
+**Added**
+- Look page: "Smoke gone (atm)" sets the air pressure at which engine smoke is gone. Set it to "never" for the old behaviour.
+
+**Changed**
+- Anything that touches the ground and moves raises dust where it touches. A long part that is dragged raises it along its whole length.
+- Wheel dust starts just behind the tyre.
+- The menu page "What it draws" is now called "Toggles".
+
+**Fixed**
+- Wheel dust comes from each tyre. With landing gear from some mods it was one trail in the middle of all wheels on the ground, and with stock gear it could start up to a metre beside the tyre.
+- Engine smoke no longer stays up to the edge of space. It fades from 0.03 atm and is gone at 0.003 atm, on Kerbin about 19 and 31 km.
+
 ## 1.1.1 (2026-12-23)
 
 **Fixed**
