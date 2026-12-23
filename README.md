@@ -90,5 +90,5 @@ Not tested: Linux, macOS, very large craft, most other planets.
 
 ## Licence and credits
 
-MIT, see [LICENSE](LICENSE). The source is in `GameData/Billow/Source`.
+MIT, see [LICENSE](LICENSE). The source is in [Source](Source).
 The shader file uses a file container from Volumetric Ground FX by Warnix (MIT). Details: [CREDITS](GameData/Billow/CREDITS.md).
