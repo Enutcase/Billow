@@ -9,6 +9,7 @@ float4 _Sun;    // to the sun, extinction per metre at density 1
 float4 _Cam;    // camera (m), near
 float4 _Ray0; float4 _RayX; float4 _RayY;   // view ray at eye depth 1; _Ray0.w = far
 float4 _Img;    // small picture w h, steps, detail
+float4 _Qual;   // length of a step against the standard one (below 1 = finer), 1 = count the steps for a report, 1 = the clouds mod gives the distance of its clouds
 float4 _Full;   // full picture w h, tiles across, tile angle
 float4 _SunCol; float4 _SkyCol; float4 _GndCol;
 float4 _Noise;  // box metres -> noise metres offset, w = time
@@ -48,6 +49,7 @@ float4 _Flow;    // share of B, detail size of A, of B, seed of A
 float4 _Flow2;   // the same for the second cloud
 float4 _Seed;    // seed of B, for both clouds
 Texture2D<float4> _SunMap : register(t21); SamplerState sampler_SunMap : register(s9);   // the trails as the sun sees them: depth of smoke, its height along the sun
+Texture2D<float4> _CloudAt : register(t23);   // distance of the clouds at each pixel, in hundreds of metres
 StructuredBuffer<float4> _Twin : register(t22);   // 3 each: half the way between the two tubes, roll | how far the wind carried this piece, tube size | corkscrew phase, its size, embers, 1 = re-entry
 float4 _Wk, _WkA[6], _WkB[6], _WkC[6], _WkD[6], _WkE[6];   // air right behind re-entering craft: count, heat haze | base, size | back, length | long side, how much longer | glow, mist, time, seed | colour of the glow, halo
 float4 _MapC;    // centre of that picture, half width
@@ -75,6 +77,7 @@ RWTexture2D<float> _OutFar;   // how far away the smoke of a pixel is
 Texture2D<float> _Far;
 RWStructuredBuffer<float> _Stats : register(u1);
 RWStructuredBuffer<float4> _OutL : register(u2);
+RWStructuredBuffer<uint> _Tally : register(u3);   // for a report: rays through smoke, rays that went past the step limit, steps in all
 RWStructuredBuffer<uint> _OutTiles : register(u1);
 #define TILE 1002
 static const float4 _Test = float4(1, 0, 0.0026, 1);   // x detail fade by pixel size, y by step, z least step per metre, w steps tied to the cloud
@@ -279,7 +282,7 @@ void Cloud(Texture3D<float4> tex, Texture3D<float> light, Texture3D<float4> fa, 
     float ka = 1, kb = 1; if (some) { float4 fa4 = fa.SampleLevel(sampler_Smoke, q, 0), fb4 = fb.SampleLevel(sampler_Smoke, q, 0); ka = 1 / (1 + 2 * max(fa4.w - 0.7, 0)); kb = 1 / (1 + 2 * max(fb4.w - 0.7, 0)); ma = p + nof - fa4.xyz + flow.w * float3(17.3, 5.1, 29.7); mb = p + nof - fb4.xyz + seedB * float3(17.3, 5.1, 29.7); q += (Warp(ma, ga) * ga * (1 - w) * ka + Warp(mb, gb) * gb * w * kb) * keep * 5 / size; }
     float4 s4 = tex.SampleLevel(sampler_Smoke, q, 0); float3 eg = min(q, 1 - q) * _N.xyz; eg.y = (1 - q.y) * _N.y; s4 *= saturate((min(eg.x, min(eg.y, eg.z)) - 1.5) / 9);
     if (prev && _PrevMix.x > 0) { float3 qp = (q * size - _PrevAt.xyz) / (_N.xyz * _PrevAt.w); float4 sp = 0; if (all(qp > 0) && all(qp < 1)) { sp = _Prev.SampleLevel(sampler_Prev, qp, 0); eg = min(qp, 1 - qp) * _N.xyz; eg.y = (1 - qp.y) * _N.y; sp *= saturate((min(eg.x, min(eg.y, eg.z)) - 1.5) / 9); } s4 = lerp(s4, sp, _PrevMix.x); }
-    st = min(st, cell * (s4.x > 0.01 ? 0.9 : 1.7)); inBox = st; if (s4.x <= 0.01) return;
+    st = min(st, cell * (s4.x > 0.01 ? 0.9 : 1.7) * _Qual.x); inBox = st; if (s4.x <= 0.01) return;
     float n = 0.55; if (some) n = saturate(0.55 - ((Curls(ma, ga) - 0.45) * (1 - w) * ka + (Curls(mb, gb) - 0.45) * w * kb) * keep);
     float s = saturate((s4.x - n * erode * saturate(1 - s4.x * 1.1)) * 1.5); if (s <= 0.003) return;   // detail cuts the edges; the inside stays whole
     float e = s * _Sun.w * fade.x, soot = saturate(s4.z / s4.x), dust = saturate(s4.w / s4.x); float3 c = lerp(lerp(float3(0.93, 0.93, 0.93), sootCol, soot), earth, dust * 0.95);
@@ -372,9 +375,9 @@ float2 Span(uint i, float3 d)   // from where to where this piece of trail can t
     }
     if (!every) count = hits;
     if (!box && !two && count == 0 && behind == 0 && wet == 0) { if (dot(coma, 1) > 1e-4) _OutPic[id.xy] = float4(coma, 1); return; }
-    float pix = length(_RayX.xyz) / _Img.x / len, inBox = 0, mid1 = length(size * 0.5 - _Cam.xyz), tie1 = min(_N.w * 0.9, max(2.2, _N.w * 0.5)), mid2 = length(_B2.xyz + size2 * 0.5 - _Cam.xyz), tie2 = min(max(_B2.w, 0.01) * 0.9, max(2.2, _B2.w * 0.5)); { float need = mid1 * _Test.z; if (tie1 < need) tie1 *= exp2(ceil(log2(need / tie1))); need = mid2 * _Test.z; if (tie2 < need) tie2 *= exp2(ceil(log2(need / tie2))); }
+    float pix = length(_RayX.xyz) / _Img.x / len, inBox = 0, mid1 = length(size * 0.5 - _Cam.xyz), tie1 = min(_N.w * 0.9, max(2.2, _N.w * 0.5)), mid2 = length(_B2.xyz + size2 * 0.5 - _Cam.xyz), tie2 = min(max(_B2.w, 0.01) * 0.9, max(2.2, _B2.w * 0.5)); { float need = mid1 * _Test.z; if (tie1 < need) tie1 *= exp2(ceil(log2(need / tie1))); need = mid2 * _Test.z; if (tie2 < need) tie2 *= exp2(ceil(log2(need / tie2))); } tie1 *= _Qual.x; tie2 *= _Qual.x; int k = 0;
     float farS = 0, farW = 0, jit = IGN(id.xy), t = from, tr = 1, near = 0, first = -1, cs = dot(d, _Sun.xyz), ph = lerp(HG(cs, 0.55), HG(cs, -0.2), 0.45); float3 col = 0, halo = 0; bool was = false; float3 boxLight = _NodeL[(uint)_Grid.z].rgb; float overcast = saturate(1 - _NodeL[(uint)_Grid.z].a);   // clouds that hide the sun pass its light on from every side
-    [loop] for (int k = 0; k < (int)_Img.z + 500; k++)   // past the normal limit the steps lengthen, so a ray always reaches the smoke at the back
+    [loop] for (k = 0; k < (int)_Img.z + 500; k++)   // past the normal limit the steps lengthen, so a ray always reaches the smoke at the back
     {
         if (t > end || tr < 0.012 || !every && !box && !two && behind == 0 && wet == 0 && t > farthest) break; float3 p = _Cam.xyz + d * t; foot = max(t * pix * _Test.x, inBox * _Test.y); float grow = exp2(max(k - _Img.z, 0) / 50), ent = 1e9; bool in1 = box && t >= g0 && t <= g1, in2 = two && t >= h0 && t <= h1; if (box && t < g0) ent = g0 - t; if (two && t < h0) ent = min(ent, h0 - t); float mid = in1 ? mid1 : mid2, tie = (in1 ? tie1 : tie2); bool tied = _Test.w > 0.5 && (in1 || in2) && grow <= 1;
         float lvS = 0, coS = 0, room = 1e9; float3 slip = 0; float ember = 0; float3 nu = 0; float next = 1e9, small = 1e9, skip = 1e9, best = 0, R = 1, ext = 0, glow = 0, shine = 0, st = 1e9, ws = 0; float3 sunIn = 1, lit = 0; float3 alb = 0, off = 0, ax = 0;
@@ -411,14 +414,14 @@ uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 
             if (shine > 1e-7)   // hot gas drawn out along the flow; what is left of it later is only embers
             {
                 float c2 = max(core, 0); c2 *= c2; float3 th = off * R * 1.6 + ax * (dot(m, ax) * 0.13); float a = lerp(Tex(th, z * 1.6), Tex(th, z * 3.2), fr), str = saturate((a * 0.7 + n * 0.3 - 0.25) * 2.6), bits = pow(saturate((Tex(th.yzx + 3, z * 0.7) - 0.52) * 4.5), 2) * 5;
-                float g2 = shine * c2 * lerp(0.2 + 1.5 * str * str, bits, ember); float top = max(alb.r, max(alb.g, alb.b)), sat = top > 0 ? 1 - min(alb.r, min(alb.g, alb.b)) / top : 0; float3 tone = lerp(float3(1, 0.30, 0.10), float3(1, 0.70, 0.42), saturate(shine * R * 0.55)), dyed = alb / max(top, 1e-3); tone = lerp(tone, dyed * dyed, saturate(sat * 1.35)); own = g2 * tone; st = R * 0.12;
+                float g2 = shine * c2 * lerp(0.2 + 1.5 * str * str, bits, ember); float top = max(alb.r, max(alb.g, alb.b)), sat = top > 0 ? 1 - min(alb.r, min(alb.g, alb.b)) / top : 0; float3 tone = lerp(float3(1, 0.30, 0.10), float3(1, 0.70, 0.42), saturate(shine * R * 0.55)), dyed = alb / max(top, 1e-3); tone = lerp(tone, dyed * dyed, saturate(sat * 1.35)); own = g2 * tone; st = R * 0.12 * _Qual.x;
             }
             if (s > 0.004)
             {
                 float deep = Deep(off, R, ax, m, z, fr);
-                float e = ext * s; sum += e; od += e * ext * deep; mix += e * alb; if (glow >= 0) hot += e * glow * float3(1, 0.42, 0.13); else { float f = saturate(-glow / 9 * 1.2 - (1 - n) * 1.45 + 0.05 + 0.3 * s); hot += e * 6.5 * f * f * Fire(f, saturate(-shine)); } sunIn = lit; st = min(R * 0.17, min(small, next));   // not past a smaller puff inside or ahead
+                float e = ext * s; sum += e; od += e * ext * deep; mix += e * alb; if (glow >= 0) hot += e * glow * float3(1, 0.42, 0.13); else { float f = saturate(-glow / 9 * 1.2 - (1 - n) * 1.45 + 0.05 + 0.3 * s); hot += e * 6.5 * f * f * Fire(f, saturate(-shine)); } sunIn = lit; st = min(R * 0.17 * _Qual.x, min(small * _Qual.x, next));   // not past a smaller puff inside or ahead
             }
-            else st = min(st, min(R * 0.1, min(small, next)));
+            else st = min(st, min(R * 0.1 * _Qual.x, min(small * _Qual.x, next)));
         }
         [loop] for (int j2 = 0; j2 < (int)_Wk.x; j2++) if (behind >> j2 & 1) NearWake(j2, p, room, sum, od, mix, own);
         [loop] for (int j4 = 0; j4 < (int)_Sea.w; j4++) if (wet >> j4 & 1) Spray(j4, p, room, sum, od, mix);
@@ -426,7 +429,7 @@ uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 
         pale = _Seed.z; if (in1) Cloud(_Smoke, _Light, _FlowA, _FlowB, _Flow, _Seed.x, p, size, _N.w, _Noise.xyz, _Old.rgb, _Earth.rgb, _PrevMix.y, _T.zw, true, boxLight, st, inBox, sum, od, mix, hot, sunIn);
         pale = _Seed.w; if (in2) Cloud(_Smoke2, _Light2, _Flow2A, _Flow2B, _Flow2, _Seed.y, p - _B2.xyz, size2, _B2.w, _B2n.xyz, _B2c.rgb, _Earth2.rgb, _B2c.w, _B2t.xy, false, boxLight, st, inBox, sum, od, mix, hot, sunIn);
         if (sum <= 1e-7) { float go = max(min(skip, st), max(0.02 + t * 0.0012, best > 0 ? min(small, near * 0.12) : skip < 1e8 ? near * 0.12 : 0) * Along(nu, d, 12)) * grow; if (tied && best <= 0) { float s = tie * 2, o = mid + jit * tie; go = max(o + (floor((t - o) / s + 0.001) + 1) * s - t, 0.02); } if (go > ent) go = max(ent + 0.001, 0.02); go = min(go, max(room, 0.02 + t * 0.0012)); halo += tr * own * go; t += go; was = false; continue; }
-        st = max(st, t * _Test.z) * (best > 0 ? Along(ax, d, 8) : 1) * grow; if (tied && best <= 0) { was = true; float o = mid + jit * tie; st = max(o + (floor((t - o) / tie + 0.001) + 1) * tie - t, 0.02); } else if (!was) { was = true; st *= 0.3 + 0.7 * jit; } if (st > ent) st = max(ent + 0.001, 0.02); st = min(st, max(room, 0.02 + t * 0.0012)); if (first < 0) first = t;
+        st = max(st, t * _Test.z * _Qual.x) * (best > 0 ? Along(ax, d, 8) : 1) * grow; if (tied && best <= 0) { was = true; float o = mid + jit * tie; st = max(o + (floor((t - o) / tie + 0.001) + 1) * tie - t, 0.02); } else if (!was) { was = true; st *= 0.3 + 0.7 * jit; } if (st > ent) st = max(ent + 0.001, 0.02); st = min(st, max(room * min(_Qual.x, 1), 0.02 + t * 0.0012)); if (first < 0) first = t;
         od /= sum; mix /= sum; float sun = 0, w = 1, g = 1; for (int o3 = 0; o3 < 2; o3++) { sun += w * exp(-od * g) * lerp(1, ph, g); w *= 0.5; g *= 0.35; }
         float white = dot(mix, 0.3333), leak = 16 * (1 - exp(-od / 16)); sun += 0.95 * white * white / (1 + 0.12 * leak / max(white * white, 0.1));   // light that wandered through: strong in white smoke, lost in soot
         float3 up = normalize(p - _Planet.xyz); float sky = 0.55 + 0.45 * (best > 0 ? dot(off, up) / R : saturate(p.y / size.y * 2 - 0.4)); float3 l = _SunCol.rgb * sun * sunIn + lerp(_GndCol.rgb, _SkyCol.rgb, saturate(sky)) * (1 + 1.4 * overcast) * (0.62 + 0.38 * exp(-od * 0.35));
@@ -437,13 +440,19 @@ uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 
         }
         float x = exp(-sum * st); float3 lm = l * mix; lm /= 1 + max(dot(lm, 0.3333) - 0.75, 0) * 0.7; col += tr * (1 - x) * (lm + hot / sum); farS += tr * (1 - x) * t; farW += tr * (1 - x); tr *= x; halo += tr * own * st; t += st;
     }
+    if (_Qual.y > 0.5) { InterlockedAdd(_Tally[0], 1); InterlockedAdd(_Tally[2], (uint)k); if (k > (int)_Img.z) InterlockedAdd(_Tally[1], 1); }
     if (wet != 0 && onSea && tr > 0.01) { float a = Foam(_Cam.xyz + d * sea, sea * pix * 2) * 0.85; if (a > 0.002) { float3 l = (_SunCol.rgb * saturate(dot(_SeaUp.xyz, _Sun.xyz) * 0.9 + 0.1) * boxLight * 0.8 + _SkyCol.rgb) * float3(0.86, 0.90, 0.92); col += tr * a * l; farS += tr * a * sea; farW += tr * a; tr *= 1 - a; } }
     halo /= 1 + max(dot(halo, 0.3333) - 0.35, 0) * 0.9; col += halo + coma;   // looking along a glowing wake adds up; keep its colour
     if (tr > 0.999 && dot(col, 1) < 1e-4) return; if (tr < 0.03) tr = max(0, tr - 0.012) * 1.67;
     if (_Deck.z > 0.5)   // clouds in front: the share of the cloud deck this side of the smoke (after Raymarched Plume Trails)
     {
         float ct = clamp(_Clouds[min((uint2)(uv * _Deck.w * float2(1, _Full.y / _Full.x)), (uint2)(_Deck.w * float2(1, _Full.y / _Full.x)) - 1)].a, 0.001, 1); float3 o = _Cam.xyz - _Planet.xyz; float all = InSphere(o, d, _Deck.y, end) - InSphere(o, d, _Deck.x, end);
-        if (ct < 0.995 && all > 1) { float front = InSphere(o, d, _Deck.y, first) - InSphere(o, d, _Deck.x, first), c = pow(ct, saturate(front / all)); col *= c; tr = 1 - (1 - tr) * c; }
+        if (_Qual.z > 0.5)   // measured: the clouds cover the smoke where they are nearer than it, with a soft change where both are about as far
+        {
+            uint cw, ch; _CloudAt.GetDimensions(cw, ch); float cd = _CloudAt[min((uint2)(uv * float2(cw, ch)), uint2(cw, ch) - 1)].x * 100, sd = farW > 0 ? farS / farW : first;
+            if (ct < 0.995 && cd > 0 && sd > 0) { float c = lerp(1, ct, smoothstep(-0.5, 0.5, (sd - cd) / max(0.12 * cd, 30))); col *= c; tr = 1 - (1 - tr) * c; }
+        }
+        else if (ct < 0.995 && all > 1) { float front = InSphere(o, d, _Deck.y, first) - InSphere(o, d, _Deck.x, first), c = pow(ct, saturate(front / all)); col *= c; tr = 1 - (1 - tr) * c; }
     }
     _OutPic[id.xy] = float4(col, tr); _OutFar[id.xy] = farW > 0 ? farS / farW : 1e9;
 }

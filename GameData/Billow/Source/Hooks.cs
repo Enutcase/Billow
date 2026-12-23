@@ -23,15 +23,21 @@ namespace Billow
             });
         }
         // the finished cloud picture of the volumetric clouds mod: alpha is how much still shows through
-        static Component clouds; static Camera of; static FieldInfo hist, flip; static MethodInfo item; static float again; static bool told;
+        static Component clouds; static Camera of; static FieldInfo hist, flip, far; static MethodInfo item; static float again; static bool told;
         public static Texture CloudPicture(Camera c)
         {
             try
             {
-                if (clouds == null || of != c) { if (Time.unscaledTime < again && of == c) return null; again = Time.unscaledTime + 2; of = c; var t = AccessTools.TypeByName("Atmosphere.DeferredRaymarchedVolumetricCloudsRenderer"); if (t == null) return null; clouds = c.GetComponent(t); if (clouds == null) return null; hist = AccessTools.Field(t, "historyRT"); flip = AccessTools.Field(t, "useFlipUpscalingBuffer"); item = hist.FieldType.GetMethod("get_Item", new[] { typeof(bool), typeof(bool), typeof(int) }); }
+                if (clouds == null || of != c) { if (Time.unscaledTime < again && of == c) return null; again = Time.unscaledTime + 2; of = c; var t = AccessTools.TypeByName("Atmosphere.DeferredRaymarchedVolumetricCloudsRenderer"); if (t == null) return null; clouds = c.GetComponent(t); if (clouds == null) return null; hist = AccessTools.Field(t, "historyRT"); flip = AccessTools.Field(t, "useFlipUpscalingBuffer"); far = AccessTools.Field(t, "historyDistanceRT"); item = hist.FieldType.GetMethod("get_Item", new[] { typeof(bool), typeof(bool), typeof(int) }); }
                 object h = hist.GetValue(clouds); return h == null ? null : item.Invoke(h, new object[] { flip.GetValue(clouds), false, 0 }) as Texture;
             }
             catch (Exception e) { if (!told) { told = true; Debug.LogWarning("[Billow] clouds in front of smoke: off (" + (e.InnerException ?? e) + ")"); } clouds = null; return null; }
+        }
+        // and how far away those clouds are, for each pixel (null: this version of the clouds mod does not say, and their height is guessed)
+        public static Texture CloudDistance(Camera c)
+        {
+            try { if (CloudPicture(c) == null || far == null) return null; object h = far.GetValue(clouds); return h == null ? null : item.Invoke(h, new object[] { flip.GetValue(clouds), false, 0 }) as Texture; }
+            catch (Exception e) { far = null; Debug.LogWarning("[Billow] distance of the clouds: not read, their height is guessed (" + (e.InnerException ?? e).Message + ")"); return null; }
         }
         // Volumetric Explosion FX keeps what it does well (cutting the real parts into pieces, flash, scorch marks, water columns, warheads); its clouds, fire and debris smoke are ours
         public static bool vefx; static Type evt; static MethodInfo whereM; static FieldInfo batches, bOn, bRoot, bMotion, bAge, bG, bFire, bSmoke, bFlames, mBurn, mLand; static object V(object o, string n) => AccessTools.Field(o.GetType(), n)?.GetValue(o) ?? AccessTools.Property(o.GetType(), n)?.GetValue(o, null);
@@ -108,16 +114,21 @@ namespace Billow
     }
     static class Options
     {
-        public static bool on = true, engines = true, pad = true, air = true, blasts = true, shadows = true, lateSound = true, colours = true, screws = true, dust = true, splash = true; static bool read; public static float density = 1, wind = 1; public static int steps = 150; static string File => KSPUtil.ApplicationRootPath + "GameData/Billow/PluginData/Billow.cfg";
-        public static void Load() { if (read) return; read = true; var n = ConfigNode.Load(File)?.GetNode("BILLOW"); if (n == null) return; n.TryGetValue("engineSmoke", ref engines); n.TryGetValue("launchPadSmoke", ref pad); n.TryGetValue("airTrail", ref air); n.TryGetValue("explosions", ref blasts); n.TryGetValue("smokeShadows", ref shadows); n.TryGetValue("explosionSoundDelay", ref lateSound); n.TryGetValue("density", ref density); n.TryGetValue("wind", ref wind); n.TryGetValue("steps", ref steps); steps = Mathf.Clamp(steps, 40, 200); n.TryGetValue("on", ref on); n.TryGetValue("colouredSmoke", ref colours); n.TryGetValue("corkscrews", ref screws); n.TryGetValue("groundDust", ref dust); n.TryGetValue("waterSplashes", ref splash); }
-        public static void Reset() { on = engines = pad = air = blasts = shadows = lateSound = colours = screws = dust = splash = true; density = wind = 1; steps = 150; }
+        public static bool on = true, engines = true, pad = true, air = true, blasts = true, shadows = true, lateSound = true, colours = true, screws = true, dust = true, splash = true; static bool read; public static float density = 1, wind = 1; public static int steps = 150; public static readonly System.Collections.Generic.HashSet<string> noTrail = new System.Collections.Generic.HashSet<string>(); static string File => KSPUtil.ApplicationRootPath + "GameData/Billow/PluginData/Billow.cfg";
+        public static void Load() { if (read) return; read = true; var n = ConfigNode.Load(File)?.GetNode("BILLOW"); if (n == null) return; n.TryGetValue("engineSmoke", ref engines); n.TryGetValue("launchPadSmoke", ref pad); n.TryGetValue("airTrail", ref air); n.TryGetValue("explosions", ref blasts); n.TryGetValue("smokeShadows", ref shadows); n.TryGetValue("explosionSoundDelay", ref lateSound); n.TryGetValue("density", ref density); n.TryGetValue("wind", ref wind); n.TryGetValue("steps", ref steps); steps = Mathf.Clamp(steps, 40, 200); n.TryGetValue("on", ref on); n.TryGetValue("colouredSmoke", ref colours); n.TryGetValue("corkscrews", ref screws); n.TryGetValue("groundDust", ref dust); n.TryGetValue("waterSplashes", ref splash); string off = n.GetValue("noTrail"); if (off != null) foreach (string f in off.Split(',')) if (f.Trim() != "") noTrail.Add(f.Trim()); }
+        public static void Reset() { on = engines = pad = air = blasts = shadows = lateSound = colours = screws = dust = splash = true; density = wind = 1; steps = 150; noTrail.Clear(); }
+        // picture quality: 150 is the standard look. Lower: longer steps through the smoke and a smaller picture. Higher: shorter steps and a larger picture, up to every pixel of the screen at 200
+        public static float Step => steps <= 150 ? Mathf.Lerp(1.5f, 1, (steps - 60) / 90f) : Mathf.Lerp(1, 0.6f, (steps - 150) / 50f);
+        public static int Limit => Mathf.RoundToInt(150 / Step);
+        public static float Share => steps <= 150 ? Mathf.Lerp(0.4f, 0.5f, (steps - 60) / 90f) : Mathf.Lerp(0.5f, 1, (steps - 150) / 50f);
+        public static int Small(int n) => steps == 150 ? (n + 1) / 2 : Mathf.Clamp(Mathf.CeilToInt(n * Share), 16, n);
         static string Nr(float v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
         public static void Save()
         {
             System.IO.File.WriteAllText(File, "// Billow: live volumetric smoke, explosions and re-entry trails. Alt+F9 in flight turns it on and off. The menu in the game writes this file.\nBILLOW\n{\n"
                 + "\ton = " + on + "                   // off: the other mods draw all of their own smoke\n\tengineSmoke = " + engines + "          // off: Raymarched Plume Trails draws the engine smoke again\n\tlaunchPadSmoke = " + pad + "       // off: Volumetric Ground FX draws the pad dust and steam again\n\tairTrail = " + air + "             // off: Firefly draws its own smoke trail again\n\texplosions = " + blasts + "           // off: the explosion mod draws its own blasts again\n"
                 + "\tsmokeShadows = " + shadows + "         // smoke throws shadows on the ground and the rocket\n\texplosionSoundDelay = " + lateSound + "  // a far explosion is heard later, at the speed of sound, and not at all across space\n\tcolouredSmoke = " + colours + "        // smoke takes the colour of the metal that burns\n\tcorkscrews = " + screws + "           // behind spinning craft and lifting wings\n\tgroundDust = " + dust + "           // engines, wheels, wrecks and blasts raise dust; off: Volumetric Ground FX draws it again\n\twaterSplashes = " + splash + "        // water thrown up by crashes, splashdowns and blasts in the sea; off: Volumetric Explosion FX draws it\n"
-                + "\twind = " + Nr(wind) + "                    // how strongly wind moves the smoke, 0 = none\n\tdensity = " + Nr(density) + "                 // thickness of the trails\n\tsteps = " + steps + "                 // picture quality, 40 to 200; lower is faster\n}\n");
+                + "\twind = " + Nr(wind) + "                    // how strongly wind moves the smoke, 0 = none\n\tdensity = " + Nr(density) + "                 // thickness of the trails\n\tsteps = " + steps + "                 // picture quality, 40 to 200; 150 is the standard look, lower is faster, above it is sharper and much slower\n\tnoTrail = " + string.Join(", ", noTrail) + "                  // fuels that leave no trail: solid, kerolox, methalox, hydrolox, hypergolic, jet\n}\n");
         }
     }
 }

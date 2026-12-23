@@ -4,7 +4,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 ![Launch](images/launch.jpg)
 
-**[Download Billow-1.0.0.zip](https://github.com/Enutcase/Billow/releases/download/v1.0.0/Billow-1.0.0.zip)**
+**[Download Billow-1.1.0.zip](https://github.com/Enutcase/Billow/releases/download/v1.1.0/Billow-1.1.0.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.1.0)
 
 ## Before you install
 
@@ -18,7 +18,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 1. Close KSP.
 2. If `GameData/000_Harmony` is missing, install [Harmony 2](https://github.com/KSPModdingLibs/HarmonyKSP/releases) first.
-3. Download `Billow-1.0.0.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
+3. Download `Billow-1.1.0.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
 4. Open the zip and copy its `GameData` folder into your KSP folder, the one with `KSP_x64.exe`. Say yes to merging.
 5. Check that this file exists: `GameData/Billow/Plugins/Billow.dll`. If you see `GameData/GameData` or `GameData/Billow/Billow`, it went one folder too deep.
 6. Start KSP and launch something. Engine smoke should appear straight away.
@@ -58,7 +58,7 @@ Install the version of each mod that works with your copy of KSP. Billow was dev
 
 ## Settings
 
-- **Menu:** the Billow button in the game's mod list (right side in flight, bottom row at the Space Center).
+- **Menu:** the Billow button in the game's mod list (right side in flight, bottom row at the Space Center). The **Fuels** page switches the trail of each fuel on or off.
 - **Alt + F9** in flight turns Billow on and off.
 - **Looks:** `GameData/Billow/SmokeRules.cfg` (smoke) and `GameData/Billow/Ground.cfg` (dust). After editing `SmokeRules.cfg`, press "Reload rules" in the menu.
 
@@ -81,6 +81,8 @@ Looking along a long smoke trail costs the most. If it is slow, lower **Picture 
 | No Billow explosions | Install Volumetric Explosion FX. |
 | No re-entry trail | Install Firefly. |
 | Something else | Search `KSP.log` for `[Billow]`. "ready" means it started. "not linked" names an optional mod that is missing or has changed. |
+
+**Slow, or it looks wrong?** Open the **Report** page of the menu, press "Record 30 seconds" while it happens and add the saved file to your issue. It holds your settings, graphics card, frame times and mod folder names; nothing is sent by itself.
 
 When you [open an issue](https://github.com/Enutcase/Billow/issues), add those log lines, your KSP version and your mod list. `KSP.log` can hold your Windows user name; remove it first.
 
