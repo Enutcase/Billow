@@ -65,7 +65,7 @@ namespace Billow
             Vector2 l; loss.TryGetValue(v.persistentId, out l); float k = 1 - Mathf.Exp(-dt * 3); l.x = Mathf.Lerp(l.x, (float)(char_ / Math.Max(dt, 1e-3)), k); l.y = Mathf.Lerp(l.y, (float)metal, k); loss[v.persistentId] = l;
             // how the air behaves: too thin for a shock, a tight shock, or thick and slow
             float lg = Mathf.Log10(rho), thin = 1 - Step(-5.3f, -3.0f, lg), q = 1.74e-4f * Mathf.Sqrt(rho / Mathf.Max(r, 0.3f)) * u * u * u, shine = Mathf.Clamp01((Mathf.Log10(Mathf.Max(q, 1)) - 4.4f) / 1.5f) * Step(1100, 2100, u) * 2.6f; s.peak = Mathf.Max(s.peak * Mathf.Exp(-dt / 60), shine);   // Sutton-Graves heating, W/m2
-            float coma = Step(-5.4f, -4.3f, lg) * (1 - Step(-4.0f, -2.8f, lg)) * Step(3.85f, 4.35f, Mathf.Log10(Mathf.Max(q, 1))) * Step(1500, 2300, u) * 0.30f, late = Step(0.15f, 0.7f, s.peak) * (1 - Step(0.1f, 1.7f, shine)) * Step(450, 1150, u) * Step(-3.6f, -1.7f, lg);
+            float coma = thin * Step(1500, 2300, u) * Step(-8f, -5.0f, lg) * 0.30f, late = Step(0.15f, 0.7f, s.peak) * (1 - Step(0.1f, 1.7f, shine)) * Step(450, 1150, u) * Step(-3.6f, -1.7f, lg);
             var ways = s.t; Rules.Judge(v, ways, back, s.wings, 0);
             // a tumbling craft shows the wind now a flat side, now an edge: it flares and fades
             float pulse = Mathf.Lerp(1, Mathf.Clamp(Mathf.Pow(s.area / Mathf.Max(s.mean, 0.01f), 1.7f), 0.18f, 2.4f) * (0.72f + 0.56f * Mathf.PerlinNoise(Time.time * 9, v.persistentId % 97)), Mathf.Clamp01(ways.flick)); shine *= pulse;
@@ -101,9 +101,9 @@ namespace Billow
         // both tubes of the ribbon: which way they lie (turning slowly along the trail), how far apart, how much they have rolled; how far the wind has carried this piece, so its detail travels with it; the corkscrew
         void Twin(ref Node q, int n, int i)
         {
-            if (q.cond <= 0 && q.coil <= 0) { tw2[n * 3] = tw2[n * 3 + 2] = Vector4.zero; tw2[n * 3 + 1] = V(F((Vector3d)(q.carry + Trail.Wander(q.odo))), 1); return; } float r = nd[n * 3].w, tube, half, coil = q.coil; Vector3 a;
+            if (q.cond <= 0 && q.coil <= 0) { tw2[n * 3] = tw2[n * 3 + 2] = Vector4.zero; tw2[n * 3 + 1] = new Vector4(0, 0, 0, 1); return; } float r = nd[n * 3].w, tube, half, coil = q.coil; Vector3 a;
             if (q.cond <= 0) { coil *= Mathf.SmoothStep(0, 1, q.age * 2) * Mathf.Exp(-q.age / 14); half = 0; tube = r; a = Vector3.zero; } else if (q.gap < 0) { half = -q.gap; tube = r; a = q.split.normalized; coil *= Mathf.Exp(-q.age / 9); } else { float turn = 38 + (Mathf.PerlinNoise(q.odo / 2600, 7.7f) - 0.5f) * 150, open = q.gap * (1 - 0.75f * Mathf.InverseLerp(12, 60, q.age)) * Mathf.SmoothStep(0, 1, (q.age - 0.25f * q.cond) / (1.6f * q.cond)); a = Vector3.ProjectOnPlane(Quaternion.AngleAxis(turn, q.run) * q.split, q.run).normalized; half = 0.54f * r * open; tube = r * Mathf.Lerp(1, 0.5f, open); }
-            float all = half + tube * (1 + coil); nd[n * 3].w = all; float hot = Mathf.Exp(-q.age * q.dim), rest = 0.10f * Mathf.Exp(-q.age * q.dim * 0.22f); tw2[n * 3] = V(F((Vector3d)a) * half, 2.4f * Mathf.Pow(q.age, 0.45f)); tw2[n * 3 + 1] = V(F(q.cond <= 0 ? (Vector3d)(q.carry + Trail.Wander(q.odo)) : (Vector3d)Vector3.ProjectOnPlane((Vector3)(q.pos - q.from), q.run)), tube / all); tw2[n * 3 + 2] = new Vector4(q.turn + 5 * Mathf.PerlinNoise(q.odo / 380, 3.3f), coil, q.cond <= 0 ? 0 : rest / (hot + rest), 1);
+            float all = half + tube * (1 + coil); nd[n * 3].w = all; float hot = Mathf.Exp(-q.age * q.dim), rest = 0.10f * Mathf.Exp(-q.age * q.dim * 0.22f); tw2[n * 3] = V(F((Vector3d)a) * half, 2.4f * Mathf.Pow(q.age, 0.45f)); tw2[n * 3 + 1] = V(q.cond <= 0 ? Vector3.zero : F((Vector3d)Vector3.ProjectOnPlane((Vector3)(q.pos - q.from), q.run)), tube / all); tw2[n * 3 + 2] = new Vector4(q.turn + 5 * Mathf.PerlinNoise(q.odo / 380, 3.3f), coil, q.cond <= 0 ? 0 : rest / (hot + rest), 1);
         }
         int NearVectors(Vector3d corner, Vector3d eye)
         {

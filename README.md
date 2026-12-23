@@ -4,7 +4,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 ![Launch](images/launch.jpg)
 
-**[Download Billow-1.1.1.zip](https://github.com/Enutcase/Billow/releases/download/v1.1.1/Billow-1.1.1.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.1.1)
+**[Download Billow-1.1.0.zip](https://github.com/Enutcase/Billow/releases/download/v1.1.0/Billow-1.1.0.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.1.0)
 
 ## Before you install
 
@@ -18,7 +18,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 1. Close KSP.
 2. If `GameData/000_Harmony` is missing, install [Harmony 2](https://github.com/KSPModdingLibs/HarmonyKSP/releases) first.
-3. Download `Billow-1.1.1.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
+3. Download `Billow-1.1.0.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
 4. Open the zip and copy its `GameData` folder into your KSP folder, the one with `KSP_x64.exe`. Say yes to merging.
 5. Check that this file exists: `GameData/Billow/Plugins/Billow.dll`. If you see `GameData/GameData` or `GameData/Billow/Billow`, it went one folder too deep.
 6. Start KSP and launch something. Engine smoke should appear straight away.
@@ -35,7 +35,7 @@ Billow works without these, but some effects need them:
 | [Volumetric Explosion FX](https://github.com/warnix91/Volumetric-Explosion-FX) | **Needed for Billow's explosions.** Without it you see the stock ones. |
 | [Firefly](https://github.com/M1rageDev/Firefly/releases/latest) | **Needed for the re-entry trails.** |
 | [Volumetric Ground FX](https://github.com/warnix91/Volumetric-Ground-FX/releases) | More ground colours by planet, and its surface marks. |
-| [Raymarched Plume Trails](https://github.com/deltaspacesystems-ksp/raymarched-plume-trails) | Not needed. If you have it, Billow takes over its engine smoke while switched on. Without it, Billow hides the stock engine smoke itself. |
+| [Raymarched Plume Trails](https://github.com/deltaspacesystems-ksp/raymarched-plume-trails) | Not needed. If you have it, Billow takes over its engine smoke while switched on. |
 
 Where two mods draw the same thing, Billow hides the other one's version. Switch a part of Billow off and the other mod draws it again.
 Install the version of each mod that works with your copy of KSP. Billow was developed in a heavily modded game with all four, plus Deferred, Scatterer and volumetric clouds. It has not been tried in a game with only Harmony.
