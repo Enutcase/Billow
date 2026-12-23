@@ -88,6 +88,8 @@ When you [open an issue](https://github.com/Enutcase/Billow/issues), add those l
 
 Not tested: Linux, macOS, very large craft, most other planets.
 
+See [what changed in each version](CHANGELOG.md).
+
 ## Licence and credits
 
 MIT, see [LICENSE](LICENSE). The source is in [Source](Source).
