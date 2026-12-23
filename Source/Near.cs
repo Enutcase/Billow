@@ -5,7 +5,7 @@ namespace Billow
     public partial class Core
     {
         class Prong { public Part part; public float size; public Stuff made; public int id; }
-        class Shape { public int parts; public float wings; public Traits t = new Traits(); public Vector3[] pts; public float gThin, gLate, gCloud, gPlume, gOn; public float a, b, tail, area, mean, seen, peak, last; public Vector3 mid, e1, tipL, tipR; public List<Prong> prongs = new List<Prong>(); }
+        class Shape { public int parts, own; public float known; public float wings; public Traits t = new Traits(); public Vector3[] pts; public float gThin, gLate, gCloud, gPlume, gOn; public float a, b, tail, area, mean, seen, peak, last; public Vector3 mid, e1, tipL, tipR; public List<Prong> prongs = new List<Prong>(); }
         class Near { public Vector3d at; public Vector3 back, e1; public float r, ratio, len, glow, fog, coma; public Color tint; public Vessel v; }
         readonly Dictionary<uint, Shape> shapes = new Dictionary<uint, Shape>(); readonly List<Near> nears = new List<Near>(); readonly Vector4[] wkA = new Vector4[6], wkB = new Vector4[6], wkC = new Vector4[6], wkD = new Vector4[6], wkE = new Vector4[6]; float haze;
         readonly Dictionary<uint, double> shield = new Dictionary<uint, double>(); readonly Dictionary<uint, Vector2> loss = new Dictionary<uint, Vector2>();
@@ -13,13 +13,13 @@ namespace Billow
         void Know(Vessel v, Shape s)
         {
             Transform root = v.rootPart.transform; var l = new List<Vector3>(); var wings = new List<Vector3>(); float lift = 0; s.prongs.Clear();
-            foreach (var p in v.parts)
+            foreach (var p in All(v))
             {
                 Vector3 lo = Vector3.one * 1e9f, hi = -lo; bool wing = false; var w = p.FindModuleImplementing<ModuleLiftingSurface>(); if (w != null && p.FindModuleImplementing<ModuleCommand>() == null && w.deflectionLiftCoeff > 0.05f) { wing = true; lift += w.deflectionLiftCoeff; }
                 foreach (var m in p.FindModelComponents<MeshRenderer>()) { if (m == null || !m.enabled || !m.gameObject.activeInHierarchy) continue; var f = m.GetComponent<MeshFilter>(); if (f == null || f.sharedMesh == null) continue; var b = f.sharedMesh.bounds; if (Vector3.Scale(b.size, m.transform.lossyScale).magnitude > 60) continue; for (int i = 0; i < 6; i++) { Vector3 c = Vector3.zero; c[i / 2] = b.extents[i / 2] * (i % 2 * 2 - 1); c = root.InverseTransformPoint(m.transform.TransformPoint(b.center + c)); l.Add(c); lo = Vector3.Min(lo, c); hi = Vector3.Max(hi, c); if (wing) wings.Add(c); } }   // the six face centres: corners would make round parts too wide
                 float size = lo.x > hi.x ? 0.5f : (hi - lo).magnitude * 0.5f; var made = Rules.Of(p.partInfo); if (p.mass > 0.004f && !made.shield) s.prongs.Add(new Prong { part = p, size = size, made = made });
             }
-            if (l.Count == 0) l.Add(Vector3.zero); s.pts = l.ToArray(); s.parts = v.parts.Count; Vector3 com = root.InverseTransformPoint(v.CoM);
+            if (l.Count == 0) l.Add(Vector3.zero); s.pts = l.ToArray(); s.parts = All(v).Count(); s.own = v.parts.Count; s.known = Time.time; Vector3 com = root.InverseTransformPoint(v.CoM);
             bool plane = false; if (wings.Count > 0 && lift / Mathf.Max(v.GetTotalMass(), 0.1f) > 0.06f)   // wings that lie in one plane, not fins all round
             {
                 float best = 0; Vector3 a = wings[0], b = wings[0]; foreach (var x in wings) if ((x - com).sqrMagnitude > best) { best = (x - com).sqrMagnitude; a = x; } best = 0; foreach (var x in wings) if ((x - a).sqrMagnitude > best) { best = (x - a).sqrMagnitude; b = x; } Vector3 span = (b - a).normalized, len = Vector3.ProjectOnPlane(Vector3.up, span).normalized, thick = Vector3.Cross(span, len); float t0 = 1e9f, t1 = -1e9f; foreach (var x in wings) { float q = Vector3.Dot(x, thick); t0 = Mathf.Min(t0, q); t1 = Mathf.Max(t1, q); } plane = (b - a).magnitude > 2.2f * (t1 - t0) && Mathf.Abs(Vector3.Dot(span, Vector3.up)) < 0.6f; s.tipL = a; s.tipR = b;
@@ -30,7 +30,7 @@ namespace Billow
         }
         Shape Outline(Vessel v, Vector3 back)
         {
-            Shape s; if (!shapes.TryGetValue(v.persistentId, out s)) shapes[v.persistentId] = s = new Shape(); Transform root = v.rootPart.transform; if (s.parts != v.parts.Count) { int was = s.parts; Know(v, s); if (was > v.parts.Count) Snap(v, s, was - v.parts.Count); }
+            Shape s; if (!shapes.TryGetValue(v.persistentId, out s)) shapes[v.persistentId] = s = new Shape(); Transform root = v.rootPart.transform; List<Vessel> with; if (s.own != v.parts.Count || s.parts != All(v).Count() || mates.TryGetValue(v.persistentId, out with) && Time.time - s.known > 0.5f) { int was = s.own; Know(v, s); if (was > v.parts.Count) Snap(v, s, was - v.parts.Count); }
             Vector3 d = root.InverseTransformDirection(back), x = Vector3.Cross(d, Mathf.Abs(d.y) < 0.8f ? Vector3.up : Vector3.right).normalized, y = Vector3.Cross(d, x); float tail = -1e9f, sx = 0, sy = 0; foreach (var p in s.pts) { tail = Mathf.Max(tail, Vector3.Dot(p, d)); sx += Vector3.Dot(p, x); sy += Vector3.Dot(p, y); } sx /= s.pts.Length; sy /= s.pts.Length;
             float xx = 0, xy = 0, yy = 0; foreach (var p in s.pts) { float a = Vector3.Dot(p, x) - sx, b = Vector3.Dot(p, y) - sy; xx += a * a; xy += a * b; yy += b * b; } float th = 0.5f * Mathf.Atan2(2 * xy, xx - yy); Vector3 e1 = x * Mathf.Cos(th) + y * Mathf.Sin(th), e2 = Vector3.Cross(d, e1); float a0 = 1e9f, a1 = -1e9f, b0 = 1e9f, b1 = -1e9f;
             foreach (var p in s.pts) { float a = Vector3.Dot(p, e1), b = Vector3.Dot(p, e2); a0 = Mathf.Min(a0, a); a1 = Mathf.Max(a1, a); b0 = Mathf.Min(b0, b); b1 = Mathf.Max(b1, b); }
@@ -38,17 +38,27 @@ namespace Billow
             s.a = Mathf.Lerp(s.a, ha, k); s.b = Mathf.Lerp(s.b, hb, k); s.mid = Vector3.Lerp(s.mid, mid, k); s.e1 = root.TransformDirection(ha >= hb ? e1 : e2); s.area = ha * hb; s.mean = first ? s.area : Mathf.Lerp(s.mean, s.area, 1 - Mathf.Exp(-dt / 2.5f)); return s;
         }
         // something broke off: a white burst of vapour, larger when a tank went
-        void Snap(Vessel v, Shape s, int lost) { if (Rules.puffs <= 0 || s.peak < 0.15f || Time.time - s.last < 0.12f) return; s.last = Time.time; Puff(v.CoM + UnityEngine.Random.insideUnitSphere * Mathf.Sqrt(s.area) * 0.5f, v.srf_velocity, Rules.puffs * Mathf.Clamp(1.2f + 0.9f * Mathf.Sqrt(lost) + 0.35f * Mathf.Sqrt(s.area), 1.5f, 9), Color.Lerp(Frost, s.t.dye, s.t.colour)); }
+        void Snap(Vessel v, Shape s, int lost) { float when; if (!died.TryGetValue(v.persistentId, out when) || Time.time - when > 0.5f) return; if (Rules.puffs <= 0 || s.peak < 0.15f || Time.time - s.last < 0.12f) return; s.last = Time.time; Puff(v.CoM + UnityEngine.Random.insideUnitSphere * Mathf.Sqrt(s.area) * 0.5f, v.srf_velocity, Rules.puffs * Mathf.Clamp(1.2f + 0.9f * Mathf.Sqrt(lost) + 0.35f * Mathf.Sqrt(s.area), 1.5f, 9), Color.Lerp(Frost, s.t.dye, s.t.colour)); }
         internal void Puff(Vector3 pos, Vector3 vel, float r, Color dye)
         {
             if (trails.Count > 170) return; Basis(); Vector3d l = Local(pos); Vector3 v = LocalDir((Vector3d)vel); double alt = l.magnitude - body.Radius; float rho = Mathf.Max((float)body.GetDensity(body.GetPressure(alt), body.GetTemperature(alt)), 2e-5f), stop = Mathf.Clamp(0.05f * Mathf.Sqrt(0.02f / rho), 0.04f, 0.5f), open = Mathf.Clamp(5 * Mathf.Pow(0.02f / rho, 0.25f), 3, 14); if (lamps.Count > 7) lamps.RemoveAt(0); lamps.Add(new Lamp { at = l, vel = v, r = r * 4, last = 0.35f, drag = 1e6f });
             for (int i = 0; i < 4; i++) { Vector3 d = Ball(); var a = new Node { pos = l + (Vector3d)d * (r * 0.3f), from = l, vel = v * Rnd(0.88f, 1) + d * r * 6, r0 = r * 0.35f, show = 1, wet = r * open * 1.6f * Options.density, soot = 0, sootLife = 1, wetLife = 26, glow = -9, cool = 7, lin = r * 9, grow = r * open * 0.34f, drag = stop, ash = Frost, dye = Color.Lerp(Frost, dye, 0.25f), link = true }; var b = a; b.pos += (Vector3d)d * (r * 0.5f); b.link = false; var t = new Trail { kind = "puff" }; t.n.Add(a); t.n.Add(b); trails.Add(t); }
         }
+        // loose pieces that touch and fly together are one body to the air: one shock, one glow, one trail. Each used to get a set of its own
+        readonly Dictionary<uint, List<Vessel>> mates = new Dictionary<uint, List<Vessel>>(); readonly HashSet<uint> carried = new HashSet<uint>(); float paired = -9;
+        IEnumerable<Part> All(Vessel v) { List<Vessel> l; if (!mates.TryGetValue(v.persistentId, out l)) return v.parts; return v.parts.Concat(l.Where(m => m != null && m.parts != null).SelectMany(m => m.parts)); }
+        static bool Touch(Vessel a, Vessel b, bool were) { if ((a.srf_velocity - b.srf_velocity).magnitude > (were ? 25 : 12)) return false; float slack = were ? 5 : 1; foreach (var p in a.parts) foreach (var q in b.parts) { float reach = 0.42f * (p.prefabSize.magnitude + q.prefabSize.magnitude) + slack; if ((p.transform.position - q.transform.position).sqrMagnitude < reach * reach) return true; } return false; }
+        void Pair()
+        {
+            if (Time.time - paired < 0.25f && Time.time >= paired) return; paired = Time.time; var old = mates.ToDictionary(x => x.Key, x => new HashSet<uint>(x.Value.Where(m => m != null).Select(m => m.persistentId))); mates.Clear(); carried.Clear();
+            var l = FlightGlobals.VesselsLoaded.Where(v => v != null && v.parts != null && v.parts.Count > 0 && v.rootPart != null && !v.packed && !v.LandedOrSplashed && v.srfSpeed > 300).OrderByDescending(v => v.totalMass).Take(40).ToList();
+            for (int i = 0; i < l.Count; i++) { if (carried.Contains(l[i].persistentId)) continue; HashSet<uint> had; old.TryGetValue(l[i].persistentId, out had); var set = new List<Vessel>(); for (int j = i + 1; j < l.Count; j++) if (!carried.Contains(l[j].persistentId) && (Touch(l[i], l[j], had != null && had.Contains(l[j].persistentId)) || set.Any(m => Touch(m, l[j], had != null && had.Contains(l[j].persistentId))))) { set.Add(l[j]); carried.Add(l[j].persistentId); } if (set.Count > 0) mates[l[i].persistentId] = set; }
+        }
         void Entry()
         {
-            haze = 0; foreach (var v in FlightGlobals.VesselsLoaded.ToList())
+            haze = 0; Pair(); foreach (var v in FlightGlobals.VesselsLoaded.ToList())
             {
-                if (v == null || v.parts == null || v.parts.Count == 0 || v.rootPart == null || v.packed || v.LandedOrSplashed || v.srfSpeed < 300 || v.altitude > body.atmosphereDepth) continue; Vector3 w; bool hot = Hooks.wakes.TryGetValue(v, out w) && Time.time - w.z < 0.12f; float want = hot || v.verticalSpeed < -15 ? Step(420, 900, (float)v.srfSpeed) : 0; float was; ramp.TryGetValue(v.persistentId, out was); was = Mathf.Lerp(was, want, 1 - Mathf.Exp(-Time.deltaTime / (want > was ? 0.9f : 1.8f))); if (want <= 0 && was < 0.003f) { ramp.Remove(v.persistentId); continue; } ramp[v.persistentId] = was; Air(v, was);   // on the way up only where Firefly shows heat too
+                if (v == null || v.parts == null || v.parts.Count == 0 || v.rootPart == null || v.packed || v.LandedOrSplashed || v.srfSpeed < 300 || v.altitude > body.atmosphereDepth || carried.Contains(v.persistentId)) continue; Vector3 w; bool hot = Hooks.wakes.TryGetValue(v, out w) && Time.time - w.z < 0.12f; float want = hot || v.verticalSpeed < -15 ? Step(420, 900, (float)v.srfSpeed) : 0; float was; ramp.TryGetValue(v.persistentId, out was); was = Mathf.Lerp(was, want, 1 - Mathf.Exp(-Time.deltaTime / (want > was ? 0.9f : 1.8f))); if (want <= 0 && was < 0.003f) { ramp.Remove(v.persistentId); continue; } ramp[v.persistentId] = was; Air(v, was);   // on the way up only where Firefly shows heat too
             }
             if (shapes.Count > 60) foreach (var k2 in shapes.Where(x => Time.time - x.Value.seen > 5).Select(x => x.Key).ToList()) shapes.Remove(k2);
         }
@@ -57,7 +67,7 @@ namespace Billow
         void Air(Vessel v, float gate)
         {
             Vector3 vel = v.srf_velocity; float u = vel.magnitude, dt = Time.deltaTime; Vector3 back = -vel / u; double alt = v.altitude; float rho = (float)Math.Max(body.GetDensity(body.GetPressure(alt), body.GetTemperature(alt)), 1e-9); double char_ = 0, metal = 0; var s = Outline(v, back); float r = Mathf.Clamp(Mathf.Sqrt(s.a * s.b), 0.3f, 14);
-            foreach (var p in v.parts)
+            foreach (var p in All(v))
             {
                 var a = p.Resources.Get("Ablator"); if (a != null) { double was; if (shield.TryGetValue(p.persistentId, out was) && was > a.amount) char_ += (was - a.amount) * a.info.density * 1000; shield[p.persistentId] = a.amount; }
                 float hot = Mathf.InverseLerp(0.72f, 0.98f, (float)Math.Max(p.skinTemperature / p.skinMaxTemp, p.temperature / p.maxTemp)); if (hot > 0) metal += hot * hot * Math.Max(p.thermalConvectionFlux, 0) / 9000;   // kW over the heat that boils a kilogram of aluminium
@@ -69,7 +79,7 @@ namespace Billow
             var ways = s.t; Rules.Judge(v, ways, back, s.wings, 0);
             // a tumbling craft shows the wind now a flat side, now an edge: it flares and fades
             float pulse = Mathf.Lerp(1, Mathf.Clamp(Mathf.Pow(s.area / Mathf.Max(s.mean, 0.01f), 1.7f), 0.18f, 2.4f) * (0.72f + 0.56f * Mathf.PerlinNoise(Time.time * 9, v.persistentId % 97)), Mathf.Clamp01(ways.flick)); shine *= pulse;
-            float dense = Mathf.Clamp01(shine / 1.2f) * (1 - thin) * ways.cloud * Mathf.Clamp01(1 - late), plume = late * Mathf.Clamp01(0.12f + ways.cloud), fade = Mathf.Clamp(0.4f * Mathf.Sqrt(0.01f / rho), 0.12f, 1.6f), glide = 1 - Mathf.Exp(-dt / 2.5f); s.gCloud = Mathf.Lerp(s.gCloud, dense, glide); s.gPlume = Mathf.Lerp(s.gPlume, plume, glide); dense = s.gCloud; plume = s.gPlume; float soot = (l.x * 1500 + l.y * 2600) / u; coma *= Rules.halo * gate; soot *= gate; shine *= gate; dense *= gate; plume *= gate;
+            float dense = Mathf.Clamp01(shine / 1.2f) * (1 - thin) * ways.cloud * Mathf.Clamp01(1 - late), plume = late * Mathf.Clamp01(0.12f + ways.cloud), fade = Mathf.Clamp(0.4f * Mathf.Sqrt(0.01f / rho), 0.12f, 1.6f), glide = 1 - Mathf.Exp(-dt / 2.5f); s.gCloud = Mathf.Lerp(s.gCloud, dense, glide); s.gPlume = Mathf.Lerp(s.gPlume, plume, glide); dense = s.gCloud; plume = s.gPlume; float left = Options.Left(body.GetPressure(alt) / 101.325); dense *= left; plume *= left;   /* the same rule as for engine smoke: in air this thin nothing holds a cloud together, only the glowing gas is left */ float soot = (l.x * 1500 + l.y * 2600) / u; coma *= Rules.halo * gate; soot *= gate * Mathf.Lerp(0.25f, 1, left); shine *= gate; dense *= gate; plume *= gate;
             airNote = v.vesselName + " " + s.parts + "p r " + r.ToString("0.0") + " rho " + lg.ToString("0.0") + " glow " + shine.ToString("0.00") + " halo " + coma.ToString("0.00") + " cloud " + dense.ToString("0.00") + " plume " + plume.ToString("0.00") + " | shield " + ways.shield.ToString("0.0") + " burn " + ways.burn.ToString("0.00") + " colour " + ways.colour.ToString("0.00") + " wing " + ways.wing.ToString("0.0") + " tumble " + ways.tumble.ToString("0.0") + " spin " + ways.spin.ToString("0.0") + " coil " + ways.coil.ToString("0.0") + " streams " + s.prongs.Count + " trails " + trails.Count + " nodes " + nodeCount;
             if (soot < 0.002f && shine < 0.02f && coma < 0.004f && plume < 0.01f) return;
             float seen = Seen(v.CoM), washed = shine * seen; Vector3 from = v.CoM + s.mid - back * (r * 0.35f);

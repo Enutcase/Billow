@@ -2,9 +2,9 @@
 
 Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (**KSP Retooled 1.13**).
 
-![Launch](images/launch.jpg)
+![A rocket crashes near the Space Center](images/crash.webp)
 
-**[Download Billow-1.1.2.zip](https://github.com/Enutcase/Billow/releases/download/v1.1.2/Billow-1.1.2.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.1.2)
+**[Download Billow-1.2.0.zip](https://github.com/Enutcase/Billow/releases/download/v1.2.0/Billow-1.2.0.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.2.0)
 
 ## Before you install
 
@@ -18,7 +18,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 1. Close KSP.
 2. If `GameData/000_Harmony` is missing, install [Harmony 2](https://github.com/KSPModdingLibs/HarmonyKSP/releases) first.
-3. Download `Billow-1.1.2.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
+3. Download `Billow-1.2.0.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
 4. Open the zip and copy its `GameData` folder into your KSP folder, the one with `KSP_x64.exe`. Say yes to merging.
 5. Check that this file exists: `GameData/Billow/Plugins/Billow.dll`. If you see `GameData/GameData` or `GameData/Billow/Billow`, it went one folder too deep.
 6. Start KSP and launch something. Engine smoke should appear straight away.
@@ -44,22 +44,24 @@ Install the version of each mod that works with your copy of KSP. Billow was dev
 
 - **Engine smoke** that depends on the fuel and the air pressure, drifts with the wind and widens in thin air
 - **Launch pad cloud** that follows the ground and the flame trench
-- **Explosions** that follow the fuel on board and the air: fire, soot, shock ring, and different blasts in space
+- **Explosions** tuned to footage of 40 real rocket failures. Fire, soot and smoke follow the fuel on board, the air pressure and the speed of the craft
+- **Burning wreckage**: torn-off tanks leak burning fuel and trail smoke
 - **Dust** from landings, wheels and wrecks, coloured by planet
 - **Water**: spray, crown and foam where craft hit the sea, and no smoke under water
 - **Re-entry trails** coloured by the metal that burns
-- **Smoke shadows** on the ground and on the rocket
+- **Light and shadow**: fire lights the ground and nearby smoke, smoke casts shadows on the ground and on the rocket
 - **Late sound**: far explosions are heard later, at the speed of sound
 
 | | |
 |---|---|
-| ![Lift-off](images/liftoff.jpg) Lift-off | ![Wheel dust](images/wheels.jpg) Dust from each tyre |
-| ![Explosion](images/crash.jpg) Explosion | ![Smoke column](images/column.jpg) The smoke it leaves |
+| ![Launch](images/launch.jpg) Launch ([video](videos/launch.mp4)) | ![Explosion](images/crash.jpg) Crash on land ([video](videos/crash-on-land.mp4)) |
+| ![Explosion at night](images/night.jpg) The same crash at night ([video](videos/crash-at-night.mp4)) | ![Smoke after the explosion](images/column.jpg) Smoke and dust, 6 seconds later |
+| ![Fast crash at sea](images/splash.jpg) Fast crash at sea ([video](videos/crash-at-sea.mp4)) | ![Explosion in the air](images/air.jpg) Explosion at 7 km and 350 m/s ([video](videos/explosion-in-the-air.mp4)) |
+| ![Re-entry](images/plasma.jpg) Re-entry (the purple glow is Firefly) | ![Explosion during re-entry](images/reentry.jpg) Explosion during re-entry ([video](videos/reentry-explosion.mp4), [from the ground](videos/reentry-explosion-from-the-ground.mp4)) |
 | ![Landing on Duna](images/dust.jpg) Landing on Duna | ![Landing on the Mun](images/mun.jpg) Landing on the Mun, without air |
-| ![Crash at sea](images/splash.jpg) Crash at sea | ![Re-entry trails](images/reentry.jpg) Re-entry trails |
-| ![Re-entry](images/plasma.jpg) Re-entry up close (the purple glow is Firefly) | |
+| ![Wheel dust](images/wheels.jpg) Dust from each tyre | |
 
-Version 1.1.2, picture quality 200. The standard setting is 150.
+Version 1.2.0, picture quality 200 (the three dust pictures at the bottom: 1.1.2). The standard setting is 150. The sky, clouds and plants come from other mods. Clips are filmed at a fixed 30 fps, not in real time.
 
 ## Settings
 
@@ -71,12 +73,14 @@ Version 1.1.2, picture quality 200. The standard setting is 150.
 
 Measured on a laptop with an RTX 3050 (4 GB), Ryzen 7 7435HS and 16 GB RAM, at 1920x1080 with many visual mods:
 
+Launch, measured with an earlier version:
+
 | Scene | Without Billow's smoke | With Billow |
 |---|---|---|
 | Launch, pad in view | 41.6 ms (24 fps) | 50.0 ms (20 fps) |
 | Same launch with the other smoke mods instead | about 59.5 ms (17 fps) | 50.1 ms (20 fps) |
 
-Looking along a long smoke trail costs the most. If it is slow, lower **Picture quality** in the menu to 80 to 100, then turn off **Smoke shadows**. A big explosion can cause one short hitch.
+Looking along a long smoke trail costs the most. If it is slow, lower **Picture quality** in the menu to 80 to 100, then turn off **Smoke shadows**. A big explosion is the heaviest moment: 50 to 75 ms a frame on this laptop with 1.2.0, with single frames of up to 140 ms.
 
 ## If something is wrong
 

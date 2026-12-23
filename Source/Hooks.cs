@@ -8,19 +8,19 @@ namespace Billow
         public static void Apply()
         {
             if (done) return; done = true; var h = new Harmony("Billow");
-            Try("Raymarched Plume Trails", () => h.Patch(AccessTools.Method(AccessTools.TypeByName("RaymarchedPlumeTrails.LaunchSmokeController"), "FixedUpdate"), prefix: new HarmonyMethod(typeof(Hooks), nameof(NoTrail))));
-            Try("Volumetric Ground FX", () => h.Patch(AccessTools.Method(AccessTools.TypeByName("GroundBlastFx.Rendering.RenderCore"), "PackCluster"), prefix: new HarmonyMethod(typeof(Hooks), nameof(PadOff)), finalizer: new HarmonyMethod(typeof(Hooks), nameof(PadBack))));
+            Try("Raymarched Plume Trails", () => h.Patch(AccessTools.Method(AccessTools.TypeByName("RaymarchedPlumeTrails.LaunchSmokeController"), "FixedUpdate"), prefix: new HarmonyMethod(typeof(Hooks), nameof(NoTrail))), "RaymarchedPlumeTrails.LaunchSmokeController");
+            Try("Volumetric Ground FX", () => h.Patch(AccessTools.Method(AccessTools.TypeByName("GroundBlastFx.Rendering.RenderCore"), "PackCluster"), prefix: new HarmonyMethod(typeof(Hooks), nameof(PadOff)), finalizer: new HarmonyMethod(typeof(Hooks), nameof(PadBack))), "GroundBlastFx.Rendering.RenderCore");
             Try("Volumetric Ground FX, other craft as ground", () =>
             {
                 var t = AccessTools.TypeByName("GroundBlastFx.Surface.SurfaceProbe"); var jh = AccessTools.TypeByName("GroundBlastFx.Contracts.JetHit") ?? AccessTools.Method(t, "Complete").GetParameters()[1].ParameterType.GetElementType(); hitOn = AccessTools.Field(jh, "Hit"); hitWhat = AccessTools.Field(jh, "Surface"); hitPart = AccessTools.Field(jh, "AnchorTransform");
                 if (hitOn == null || hitWhat == null || hitPart == null) throw new Exception("fields changed"); h.Patch(AccessTools.Method(t, "Complete"), postfix: new HarmonyMethod(typeof(Hooks), nameof(NoDeck)));
-            });
-            Try("Volumetric Explosion FX", () => LinkBlasts(h)); Try("splashes", () => { var m = AccessTools.Method(typeof(PartBuoyancy), "ReportSplashDown"); if (m == null) throw new Exception("not found"); h.Patch(m, prefix: new HarmonyMethod(typeof(Hooks), nameof(Entered))); }); Try("explosion sounds", () => Sound.Link(h));
+            }, "GroundBlastFx.Surface.SurfaceProbe");
+            Try("Volumetric Explosion FX", () => LinkBlasts(h), "VolumetricExplosionFX.Rendering.FxInstance"); if (vefx) Try("shape of debris", () => PieceShape.Link(h)); Try("splashes", () => { var m = AccessTools.Method(typeof(PartBuoyancy), "ReportSplashDown"); if (m == null) throw new Exception("not found"); h.Patch(m, prefix: new HarmonyMethod(typeof(Hooks), nameof(Entered))); }); Try("explosion sounds", () => Sound.Link(h)); Try("crashes without a halt", () => Crash.Link(h));
             Try("Firefly", () =>
             {
                 var t = AccessTools.TypeByName("Firefly.AtmoFxModule"); rate = AccessTools.Field(t, "desiredRate"); fx = AccessTools.Field(t, "fxVessel"); var v = AccessTools.TypeByName("Firefly.AtmoFxVessel"); parts = AccessTools.Field(v, "allParticles"); bound = AccessTools.Field(v, "vesselBoundRadius"); still = AccessTools.Field(v, "areParticlesKilled"); sys = AccessTools.Field(AccessTools.TypeByName("Firefly.FxParticleSystem"), "system");
                 if (rate == null || fx == null || parts == null || sys == null || bound == null) throw new Exception("fields changed"); h.Patch(AccessTools.Method(t, "UpdateParticleSystems"), postfix: new HarmonyMethod(typeof(Hooks), nameof(Wake)));
-            });
+            }, "Firefly.AtmoFxModule");
         }
         // the finished cloud picture of the volumetric clouds mod: alpha is how much still shows through
         static Component clouds; static Camera of; static FieldInfo hist, flip, far; static MethodInfo item; static float again; static bool told;
@@ -41,12 +41,31 @@ namespace Billow
         }
         // Volumetric Explosion FX keeps what it does well (cutting the real parts into pieces, flash, scorch marks, water columns, warheads); its clouds, fire and debris smoke are ours
         public static bool vefx; static Type evt; static MethodInfo whereM; static FieldInfo batches, bOn, bRoot, bMotion, bAge, bG, bFire, bSmoke, bFlames, mBurn, mLand; static object V(object o, string n) => AccessTools.Field(o.GetType(), n)?.GetValue(o) ?? AccessTools.Property(o.GetType(), n)?.GetValue(o, null);
-        static Vector3 Vec(object v) => new Vector3(Convert.ToSingle(V(v, "X")), Convert.ToSingle(V(v, "Y")), Convert.ToSingle(V(v, "Z")));
+        internal static Vector3 Vec(object v) => new Vector3(Convert.ToSingle(V(v, "X")), Convert.ToSingle(V(v, "Y")), Convert.ToSingle(V(v, "Z")));
         static void LinkBlasts(Harmony h)
         {
             var t = AccessTools.TypeByName("VolumetricExplosionFX.Rendering.FxInstance"); h.Patch(AccessTools.Method(t, "Begin"), prefix: new HarmonyMethod(typeof(Hooks), nameof(BlastIn)), postfix: new HarmonyMethod(typeof(Hooks), nameof(BlastOut)));
             var d = AccessTools.TypeByName("VolumetricExplosionFX.Rendering.DebrisField"); var b = AccessTools.Inner(d, "Batch"); batches = AccessTools.Field(d, "batches"); bOn = AccessTools.Field(b, "Active"); bRoot = AccessTools.Field(b, "Root"); bMotion = AccessTools.Field(b, "Motion"); bAge = AccessTools.Field(b, "Age"); bG = AccessTools.Field(b, "Gravity"); bFire = AccessTools.Field(b, "Fire"); bSmoke = AccessTools.Field(b, "Smoke"); bFlames = AccessTools.Field(b, "Flames"); var m = AccessTools.TypeByName("VolumetricExplosionFX.Core.FragmentMotion"); mBurn = AccessTools.Field(m, "BurnTime"); mLand = AccessTools.Field(m, "LandTime"); whereM = AccessTools.Method(AccessTools.TypeByName("VolumetricExplosionFX.Core.DebrisPlanner"), "Where");
+            var boom = AccessTools.Method(typeof(FXMonger), "Explode"); if (boom != null) h.Patch(boom, prefix: new HarmonyMethod(typeof(Hooks), nameof(Heard)) { priority = Priority.First });
             if (whereM == null || batches == null || bMotion == null || mBurn == null) throw new Exception("debris fields changed"); h.Patch(AccessTools.Method(d, "Tick"), postfix: new HarmonyMethod(typeof(Hooks), nameof(Pieces))); vefx = true;
+        }
+        // Volumetric Explosion FX leaves out blasts more than 10 km from the camera, so a break-up seen from the ground had no fire at all. Those Billow takes from the game itself
+        class Far { public Vector3d at; public Vector3 vel; public float kg, size; public Mix mix; public string name; public int frame; } static readonly List<Far> distant = new List<Far>();
+        static void Heard(Part source)
+        {
+            try
+            {
+                if (!vefx || !Core.Working || !Options.blasts || Core.me == null || source == null || source.vessel == null || FlightCamera.fetch == null || distant.Count > 60) return; if ((FlightCamera.fetch.mainCamera.transform.position - source.transform.position).magnitude < 9000) return;
+                Mix mix; bool self, solid; float kg = (float)Burn.In(source, out mix, out self, out solid); Core.me.Basis(); distant.Add(new Far { at = Core.me.Local(source.transform.position), vel = Core.me.LocalDir(source.vessel.srf_velocity), kg = kg, mix = mix, size = Mathf.Clamp(source.prefabSize.magnitude * 0.3f, 0.5f, 12), name = source.partInfo != null ? source.partInfo.name : "", frame = Time.frameCount });
+            }
+            catch (Exception e) { if (!told2) { told2 = true; Debug.LogWarning("[Billow] far explosion: " + e); } }
+        }
+        internal static void FarBlasts()
+        {
+            for (int i = 0; i < distant.Count; i++)
+            {
+                var f = distant[i]; if (Time.frameCount - f.frame < 5) continue; distant.RemoveAt(i--); Core.me.Basis(); Core.me.Explode((Vector3)Core.me.World(f.at), Core.me.Dir((Vector3d)f.vel), f.kg * 0.8f, f.size * 1.5f, f.mix, Core.me.body != null && Core.me.body.ocean && f.at.magnitude - Core.me.body.Radius < 1, Rules.Of(f.name), f.size);
+            }
         }
         static void BlastIn(object cluster, object fx, ref bool allowVolume, ref bool allowDistortion, ref bool allowFireVolume, ref int __state)
         {
@@ -54,20 +73,18 @@ namespace Billow
             try
             {
                 if (V(fx, "Warhead").ToString() != "None") return; object rep = V(cluster, "Representative"), part = V(rep, "Part"); string kind = V(rep, "Kind").ToString(); bool water = kind == "WaterImpact"; if (!water || Options.splash) { allowVolume = false; allowDistortion = false; allowFireVolume = false; __state = 1; }
-                if ((string)V(part, "Name") == "fire trail") return; bool ground = (bool)V(cluster, "Ground"); float kg = Mathf.Max(Convert.ToSingle(V(cluster, "BurnableKg")), Convert.ToSingle(V(fx, "BurnableKg"))); 
+                if ((string)V(part, "Name") == "fire trail") return; bool ground = (bool)V(cluster, "Ground"); if (distant.Count > 0) { Core.me.Basis(); Vector3d here = Core.me.Local(Vec(V(cluster, "Position"))); distant.RemoveAll(f => (f.at - here).magnitude < 400); }   // it does show this one after all
+                float kg = Mathf.Max(Convert.ToSingle(V(cluster, "BurnableKg")), Convert.ToSingle(V(fx, "BurnableKg"))); 
                 Core.me.Explode(Vec(V(cluster, ground ? "GroundPoint" : "Position")), Vec(V(part, "SurfaceVelocity")), kg * 0.8f, Convert.ToSingle(V(fx, "Radius")) * 0.75f, Tally(part), water, Rules.Of((string)V(part, "Name")), Mathf.Clamp(Vec(V(part, "Dimensions")).magnitude * 0.3f, 0.5f, 12));
             }
             catch (Exception e) { if (!told2) { told2 = true; Debug.LogWarning("[Billow] explosion: " + e); } }
         }
         static Mix Tally(object part)
         {
-            var m = new Mix(); float all = 0, need = 0, ox = 0; var l = V(part, "Resources") as Array; if (l == null) return m; foreach (object q in l)
+            Rules.Load(); var m = new Mix(); float all = 0, need = 0, ox = 0; var l = V(part, "Resources") as Array; if (l == null) return m; foreach (object q in l)
             {
-                float kg = Convert.ToSingle(V(q, "MassKg")); switch ((string)V(q, "Name"))
-                {
-                    case "LiquidFuel": case "Kerosene": case "RP-1": need += kg * 1.22f; m.wants += kg; break; case "LqdHydrogen": case "LH2": m.h2 += kg; need += kg * 5; m.wants += kg; break; case "LqdMethane": case "Methane": m.ch4 += kg; need += kg * 3; m.wants += kg; break; case "Oxidizer": case "LqdOxygen": case "LOX": case "NTO": case "MON3": ox += kg; continue; case "SolidFuel": case "PSPC": case "HTPB": case "PBAN": case "HNIW": m.solid += kg; break;
-                    case "MonoPropellant": case "Hydrazine": case "MMH": case "UDMH": case "Aerozine50": m.mono += kg; break; default: continue;   // oxidizer and the rest do not colour it
-                }
+                float kg = Convert.ToSingle(V(q, "MassKg")); string nm = (string)V(q, "Name"); Burns u; if (nm == null) continue; if (!Burn.what.TryGetValue(nm, out u)) { if (Burn.ox.Contains(nm)) ox += kg; continue; }   // the same list as for burning wreckage: fuels of other mods count too
+                switch (u.fuel) { case "hydrolox": m.h2 += kg; need += kg * 5; break; case "methalox": m.ch4 += kg; need += kg * 3; break; case "solid": m.solid += kg; break; case "hypergolic": m.mono += kg; break; default: need += kg * 1.22f; break; } if (!u.self) m.wants += kg;
                 all += kg;
             }
             if (need > 0) m.has = Mathf.Clamp01(ox / need); if (all > 0) { m.wants /= all; m.h2 /= all; m.ch4 /= all; m.solid /= all; m.mono /= all; } return m;
@@ -78,18 +95,20 @@ namespace Billow
             if (__state == 1 && Options.splash) { var sv = V(__instance, "splashVolume"); if (sv != null) AccessTools.Method(sv.GetType(), "Clear")?.Invoke(sv, null); }
             foreach (string n in new[] { "Root", "DebrisRoot" }) { var go = V(__instance, n) as GameObject; if (go == null) continue; foreach (var r in go.GetComponentsInChildren<ParticleSystemRenderer>(true)) r.forceRenderingOff = __state == 1 && r.name.IndexOf("spark", StringComparison.OrdinalIgnoreCase) < 0; }
         }
+        static readonly Dictionary<object, ParticleSystemRenderer[]> hidden = new Dictionary<object, ParticleSystemRenderer[]>();
         static void Pieces(object __instance) { try { Pieces2(__instance); } catch (Exception e) { if (!told2) { told2 = true; Debug.LogWarning("[Billow] debris smoke: " + e); } } }
         static void Pieces2(object __instance)
         {
-            if (!Core.Working || !Options.blasts) return; var l = (Array)batches.GetValue(__instance); foreach (object b in l)
+            if (!Core.Working || !Options.blasts) { if (hidden.Count > 0) { foreach (var q in hidden.Values) foreach (var r in q) if (r != null) r.forceRenderingOff = false; hidden.Clear(); } return; } var l = (Array)batches.GetValue(__instance); bool fresh = false; foreach (object b in l)
             {
-                if (b == null || !(bool)bOn.GetValue(b)) continue; foreach (var f in new[] { bFire, bSmoke, bFlames }) { var ps = f?.GetValue(b) as ParticleSystem; if (ps != null) { var r = ps.GetComponent<ParticleSystemRenderer>(); if (r != null) r.forceRenderingOff = true; } }
-                var m = (Array)bMotion.GetValue(b); if (m == null) continue; var root = ((GameObject)bRoot.GetValue(b)).transform; float age = (float)bAge.GetValue(b); double g = (double)bG.GetValue(b);
-                float lit = Core.me.Piece(m, m.Length, i => root.TransformPoint(Vec(whereM.Invoke(null, new object[] { m.GetValue(i), g, (double)age }))), i => { object q = m.GetValue(i); return Mathf.Min(Mathf.Max(Convert.ToSingle(mBurn.GetValue(q)), 1.4f), Mathf.Max(Convert.ToSingle(mLand.GetValue(q)), 0.4f)); }, age, g > 0.01 && FlightGlobals.getStaticPressure(root.position) > 0.3); if (lit < 0) continue;
-                foreach (var r in root.GetComponentsInChildren<ParticleSystemRenderer>()) if (r.name.IndexOf("trail", StringComparison.OrdinalIgnoreCase) >= 0) r.forceRenderingOff = lit < 0.5f;   // no oxygen: no flames on the pieces
+                if (b == null || !(bool)bOn.GetValue(b)) continue; if (!fresh) { fresh = true; Core.me.Basis(); } var root = ((GameObject)bRoot.GetValue(b)).transform;   // the world has moved since our last frame: with the old place of the planet the smoke began a step behind the piece
+                // its trails end with the pieces, all in one frame; ours stay behind and thin out
+                if (!hidden.ContainsKey(b)) { var q = root.GetComponentsInChildren<ParticleSystemRenderer>(true); foreach (var r in q) r.forceRenderingOff = true; hidden[b] = q; }
+                var m = (Array)bMotion.GetValue(b); if (m == null) continue; float age = (float)bAge.GetValue(b); double g = (double)bG.GetValue(b);
+                Core.me.Piece(m, m.Length, (i, t) => root.TransformPoint(Vec(whereM.Invoke(null, new object[] { m.GetValue(i), g, (double)t }))), i => { object q = m.GetValue(i); return Mathf.Min(Mathf.Max(Convert.ToSingle(mBurn.GetValue(q)), 1.4f), Mathf.Max(Convert.ToSingle(mLand.GetValue(q)), 0.4f)); }, age, g > 0.01 && FlightGlobals.getStaticPressure(root.position) > 0.3, PieceShape.Of(m), root.rotation);
             }
         }
-        static void Try(string n, Action a) { try { a(); Debug.Log("[Billow] " + n + ": linked"); } catch (Exception e) { Debug.LogWarning("[Billow] " + n + ": not linked, left as it is (" + e.GetType().Name + " " + e.Message + ")"); } }
+        static void Try(string n, Action a, string needs = null) { if (needs != null && AccessTools.TypeByName(needs) == null) { Debug.Log("[Billow] " + n + ": not installed, not needed"); return; } try { a(); Debug.Log("[Billow] " + n + ": linked"); } catch (Exception e) { Debug.LogWarning("[Billow] " + n + ": not linked, left as it is (" + e.GetType().Name + " " + e.Message + ")\n" + e.StackTrace); } }
         static void Entered(PartBuoyancy __instance) { try { if (Core.Working) Core.me.Enter(__instance.GetComponent<Part>()); } catch (Exception e) { if (!told2) { told2 = true; Debug.LogWarning("[Billow] splash: " + e); } } }
         static bool NoTrail() => !(Core.Working && Options.engines);
         // Ground FX: its dust and steam are switched off only inside this one call, so its saved settings never change
@@ -115,9 +134,9 @@ namespace Billow
     }
     static class Options
     {
-        public static bool on = true, engines = true, pad = true, air = true, blasts = true, shadows = true, lateSound = true, colours = true, screws = true, dust = true, splash = true; static bool read; public static float density = 1, wind = 1, thin = 0.003f; public static int steps = 150; public static readonly System.Collections.Generic.HashSet<string> noTrail = new System.Collections.Generic.HashSet<string>(); static string File => KSPUtil.ApplicationRootPath + "GameData/Billow/PluginData/Billow.cfg";
-        public static void Load() { if (read) return; read = true; var n = ConfigNode.Load(File)?.GetNode("BILLOW"); if (n == null) return; n.TryGetValue("engineSmoke", ref engines); n.TryGetValue("launchPadSmoke", ref pad); n.TryGetValue("airTrail", ref air); n.TryGetValue("explosions", ref blasts); n.TryGetValue("smokeShadows", ref shadows); n.TryGetValue("explosionSoundDelay", ref lateSound); n.TryGetValue("density", ref density); n.TryGetValue("wind", ref wind); n.TryGetValue("engineSmokeGoneAt", ref thin); thin = Mathf.Clamp(thin, 0, 0.1f); n.TryGetValue("steps", ref steps); steps = Mathf.Clamp(steps, 40, 200); n.TryGetValue("on", ref on); n.TryGetValue("colouredSmoke", ref colours); n.TryGetValue("corkscrews", ref screws); n.TryGetValue("groundDust", ref dust); n.TryGetValue("waterSplashes", ref splash); string off = n.GetValue("noTrail"); if (off != null) foreach (string f in off.Split(',')) if (f.Trim() != "") noTrail.Add(f.Trim()); }
-        public static void Reset() { on = engines = pad = air = blasts = shadows = lateSound = colours = screws = dust = splash = true; density = wind = 1; thin = 0.003f; steps = 150; noTrail.Clear(); }
+        public static bool on = true, engines = true, pad = true, air = true, blasts = true, shadows = true, lateSound = true, colours = true, screws = true, dust = true, splash = true, smooth = true, leaks = true; internal static bool hurry = true; static bool read; public static float density = 1, wind = 1, thin = 0.003f; public static int steps = 150; public static readonly System.Collections.Generic.HashSet<string> noTrail = new System.Collections.Generic.HashSet<string>(); static string File => KSPUtil.ApplicationRootPath + "GameData/Billow/PluginData/Billow.cfg";
+        public static void Load() { if (read) return; read = true; var n = ConfigNode.Load(File)?.GetNode("BILLOW"); if (n == null) return; n.TryGetValue("engineSmoke", ref engines); n.TryGetValue("launchPadSmoke", ref pad); n.TryGetValue("airTrail", ref air); n.TryGetValue("explosions", ref blasts); n.TryGetValue("smokeShadows", ref shadows); n.TryGetValue("explosionSoundDelay", ref lateSound); n.TryGetValue("density", ref density); n.TryGetValue("wind", ref wind); n.TryGetValue("engineSmokeGoneAt", ref thin); thin = Mathf.Clamp(thin, 0, 0.1f); n.TryGetValue("steps", ref steps); steps = Mathf.Clamp(steps, 40, 200); n.TryGetValue("on", ref on); n.TryGetValue("colouredSmoke", ref colours); n.TryGetValue("corkscrews", ref screws); n.TryGetValue("groundDust", ref dust); n.TryGetValue("waterSplashes", ref splash); n.TryGetValue("smoothCrashes", ref smooth); n.TryGetValue("burningWreckage", ref leaks); string off = n.GetValue("noTrail"); if (off != null) foreach (string f in off.Split(',')) if (f.Trim() != "") noTrail.Add(f.Trim()); }
+        public static void Reset() { on = engines = pad = air = blasts = shadows = lateSound = colours = screws = dust = splash = smooth = leaks = true; density = wind = 1; thin = 0.003f; steps = 150; noTrail.Clear(); }
         // how much engine smoke is left at this air pressure (atmospheres): all of it at ten times "thin", none at "thin". 0 = it stays up to the edge of space
         public static float Left(double atm) => thin <= 0 ? 1 : Mathf.SmoothStep(0, 1, Mathf.Log10((float)Math.Max(atm, 1e-9) / thin));
         // picture quality: 150 is the standard look. Lower: longer steps through the smoke and a smaller picture. Higher: shorter steps and a larger picture, up to every pixel of the screen at 200
@@ -130,7 +149,7 @@ namespace Billow
         {
             System.IO.File.WriteAllText(File, "// Billow: live volumetric smoke, explosions and re-entry trails. Alt+F9 in flight turns it on and off. The menu in the game writes this file.\nBILLOW\n{\n"
                 + "\ton = " + on + "                   // off: the other mods draw all of their own smoke\n\tengineSmoke = " + engines + "          // off: Raymarched Plume Trails draws the engine smoke again\n\tlaunchPadSmoke = " + pad + "       // off: Volumetric Ground FX draws the pad dust and steam again\n\tairTrail = " + air + "             // off: Firefly draws its own smoke trail again\n\texplosions = " + blasts + "           // off: the explosion mod draws its own blasts again\n"
-                + "\tsmokeShadows = " + shadows + "         // smoke throws shadows on the ground and the rocket\n\texplosionSoundDelay = " + lateSound + "  // a far explosion is heard later, at the speed of sound, and not at all across space\n\tcolouredSmoke = " + colours + "        // smoke takes the colour of the metal that burns\n\tcorkscrews = " + screws + "           // behind spinning craft and lifting wings\n\tgroundDust = " + dust + "           // engines, wheels, wrecks and blasts raise dust; off: Volumetric Ground FX draws it again\n\twaterSplashes = " + splash + "        // water thrown up by crashes, splashdowns and blasts in the sea; off: Volumetric Explosion FX draws it\n"
+                + "\tsmokeShadows = " + shadows + "         // smoke throws shadows on the ground and the rocket\n\texplosionSoundDelay = " + lateSound + "  // a far explosion is heard later, at the speed of sound, and not at all across space\n\tcolouredSmoke = " + colours + "        // smoke takes the colour of the metal that burns\n\tcorkscrews = " + screws + "           // behind spinning craft and lifting wings\n\tgroundDust = " + dust + "           // engines, wheels, wrecks and blasts raise dust; off: Volumetric Ground FX draws it again\n\twaterSplashes = " + splash + "        // water thrown up by crashes, splashdowns and blasts in the sea; off: Volumetric Explosion FX draws it\n\tsmoothCrashes = " + smooth + "        // parts that break in a crash go over several frames instead of all in one, so the game does not stop\n\tburningWreckage = " + leaks + "      // torn-off tanks and boosters burn out of the tear, fly about and leave a trail\n"
                 + "\twind = " + Nr(wind) + "                    // how strongly wind moves the smoke, 0 = none\n\tdensity = " + Nr(density) + "                 // thickness of the trails\n\tengineSmokeGoneAt = " + thin.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + "   // air pressure in atmospheres at which engine smoke is gone; it starts to fade at ten times this. 0 = never\n\tsteps = " + steps + "                 // picture quality, 40 to 200; 150 is the standard look, lower is faster, above it is sharper and much slower\n\tnoTrail = " + string.Join(", ", noTrail) + "                  // fuels that leave no trail: solid, kerolox, methalox, hydrolox, hypergolic, jet\n}\n");
         }
     }

@@ -1,11 +1,14 @@
 using System; using System.Collections.Generic; using UnityEngine;
 namespace Billow
 {
-    struct Node { public Vector3d pos, from; public Vector3 jet, blown, slip, carry; public float far, pace; public Vector3 vel, wind; public float age, r0, grow, soot, wet, sootLife, wetLife, glow, show, lin, cool, drag, lift, shine, dim, leave, bell, cond, gap, coil, odo, turn, fall, floor; public Vector3 split, run; public Color ash, dye; public bool link; }
+    // the cloud of a blast. The trails it threw out hang on it: they start inside its smoke, are left behind there and only fade with it
+    class Heart { public Vector3 way; public float stop = 0.5f; public bool loose; public float born = Time.time; public Vector3 ride; public Color ash = new Color(0.46f, 0.455f, 0.45f); public Vector3d at; public Box box; public float r, left = 1; }
+    struct Node { public float tie; public Vector3d pos, from; public Vector3 jet, blown, slip, carry; public float far, pace; public Vector3 vel, wind; public float age, r0, grow, soot, wet, sootLife, wetLife, glow, show, lin, cool, drag, lift, shine, dim, leave, bell, cond, gap, coil, odo, turn, fall, floor; public Vector3 split, run; public Color ash, dye; public bool link; }
     // A chain of smoke in the planet's own frame. Each node widens by the momentum the exhaust left in the air: radius = r0 + 0.35 (momentum per metre x time / air density)^(1/3)
     class Trail
-    {
-        public readonly List<Node> n = new List<Node>(); public readonly HashSet<uint> ids = new HashSet<uint>(); public string kind; public bool live; public Node head; public double odo; public float turn; public float lastSeen;
+    { public float born = -1;   // when it was first drawn: it fades in
+       
+        public readonly List<Node> n = new List<Node>(); public readonly HashSet<uint> ids = new HashSet<uint>(); public string kind; public Heart heart; public bool live; public Node head; public double odo; public float turn; public float lastSeen;
         public static float Radius(ref Node q) => Mathf.Min(q.r0 + Mathf.Min((q.lin > 0 ? q.lin : 32) * q.age, q.grow * Mathf.Pow(q.age, 1f / 3)) + (q.bell > 0.1f ? q.bell * (1 - Mathf.Exp(-q.age * 1100 / Mathf.Max(q.bell, 4))) : 0)+ Spread(ref q), 2500);
         // old smoke keeps mixing into the air around it, faster the thinner the air: a line turns into a band of cloud and then into haze
         static float Spread(ref Node q) { if (q.drag > 1000 || q.fall > 0) return 0; float s = q.cond > 0 ? 1.1f + 1.7f * Mathf.Min(q.cond, 1.8f) : q.far > 0 ? 0.30f : 0; return s * q.age * (1 - Mathf.Exp(-q.age / 14)); }
@@ -37,6 +40,7 @@ namespace Billow
             for (int i = 0; i < n.Count; i++)
             {
                 var q = n[i]; if (q.far > 0 && q.age < 6) q.pos += (Vector3d)q.jet * ((Flown(ref q, q.age + dt) - Flown(ref q, q.age)) / Math.Max(q.jet.magnitude, 0.01f)); q.age += dt; if ((i & 7) == turn) q.wind = q.cond > 0 ? Shear(q.pos, radius, time) : Wind(q.pos, radius, time); float slow = Mathf.Exp(-dt / (q.drag > 0 ? q.drag : 1.2f)); bool still = q.drag > 1000; Vector3d was = q.pos;
+                if (heart != null && q.tie > 0.01f) { q.show = Mathf.Lerp(1, heart.left, q.tie); }
                 q.pos += (Vector3d)(q.vel + (still ? Vector3.zero : q.wind * Mathf.Clamp01(q.age * 0.5f) + (Vector3)(q.pos / q.pos.magnitude) * (q.lift * Mathf.Clamp01(q.age) * Mathf.Exp(-q.age / 14)))) * dt; q.vel *= slow; if (Sea > 0) { double m0 = q.pos.magnitude; if (m0 < Sea + 0.5) { Vector3 u0 = (Vector3)(q.pos / m0); q.pos *= (Sea + 0.5) / m0; float dn = Vector3.Dot(q.vel, u0); if (dn < 0) q.vel -= u0 * dn; } } q.blown += (Vector3)(q.pos - was); if (q.fall > 0) { double m = q.pos.magnitude; Vector3 up = (Vector3)(q.pos / m); if (m - radius < q.floor) { q.pos *= (radius + q.floor) / m; q.vel = Vector3.zero; q.fall = 0; q.sootLife = Mathf.Min(q.sootLife, 0.5f); } else q.vel -= up * (q.fall * dt); } n[i] = q;   // no air: grains fly on, fall and lie still
             }
             // the detail travels with the smoke. Where the wind pulls two pieces far apart it may slip a little instead, or it would smear into streaks

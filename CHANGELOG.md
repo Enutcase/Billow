@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.2.0 (2026-12-23)
+
+| 1.1.2 | 1.2.0 |
+|---|---|
+| ![Crash on land, 1.1.2](images/changelog/1.2.0-land-before.jpg) | ![Crash on land, 1.2.0](images/changelog/1.2.0-land-after.jpg) |
+| ![Crash at sea, 1.1.2](images/changelog/1.2.0-sea-before.jpg) | ![Crash at sea, 1.2.0](images/changelog/1.2.0-sea-after.jpg) |
+
+Same rocket and crash site, two seconds after impact; the clouds and the side of the camera differ. Video, old and new side by side: [crash on land](videos/changelog/1.2.0-land-old-and-new.mp4)
+
+**Added**
+- Burning wreckage: torn-off tanks leak burning fuel, with thrust that depends on what was in them. Works with tanks from other mods.
+- Smoke is moved a little by shockwaves and by craft and parts that pass through it, and carries some of the speed of what made it.
+- Fire lights the ground, plants and nearby smoke. The shaded side of smoke gets light from the sky.
+- Explosions in the air use the same live smoke as those on the ground.
+
+**Changed**
+- Explosions, fire and smoke are rebuilt from footage of 40 real rocket failures: rounder lobes that shade each other, fire in the folds, soot that closes in patches.
+- Each fuel has its own look: hydrogen white vapour, methane pale flame and thin grey, kerosene black, storable fuel rust brown, solid fuel white with burning chunks.
+- An explosion starts as several uneven bursts and spreads in under a second, instead of growing as a smooth ball.
+- The shockwave in the air is much weaker; the ring of dust it raises on the ground is stronger and runs out past the fire.
+- Trails of debris fit the size and shape of the piece.
+- Trails thrown out by an explosion start inside its smoke, arc over and fall, then are left behind to fade.
+- A fast craft that explodes leaves a blast that races on along its path and lays smoke that stays where it was made.
+- Explosions get weaker with air pressure, down to a faint wisp at the edge of the atmosphere.
+- Water splashes forward when a fast craft hits the sea.
+- Heat haze appears only behind a craft.
+
+**Fixed**
+- Crashes no longer stop the game for a third of a second or more, on land and in water.
+- Water spray costs about a third of the frame time it did.
+- Flying fast through smoke costs less.
+- Smoke seen from very far away no longer turns spotty or thin.
+- Two craft that touch no longer make every effect twice.
+- Explosions more than 10 km away are drawn.
+- Old smoke no longer pulses, breaks into spots or shows faint lines.
+- Debris trails fade out instead of vanishing with the piece, and are no longer cut off beside the camera.
+- Plants at the edge of smoke are no longer black.
+
 ## 1.1.2 (2026-12-23)
 
 **Added**
