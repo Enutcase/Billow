@@ -8,15 +8,15 @@ namespace Billow
         static Fuel F(string n, float soot, float water, float contrail, float life, float glow, Color ash, Color flame) => new Fuel { name = n, soot = soot, water = water, contrail = contrail, sootLife = life, glow = glow, ash = ash, flame = flame };
         static readonly Dictionary<string, Fuel> all = new Dictionary<string, Fuel>
         {
-            // aluminium oxide: dense, white, hangs for minutes
-            { "solid", F("solid", 230, 0.25f, 7.0e-5f, 200, 1.6f, new Color(0.93f, 0.91f, 0.88f), new Color(2.6f, 1.45f, 0.62f)) },
+            // aluminium oxide: dense and white, the slowest to go
+            { "solid", F("solid", 230, 0.25f, 7.0e-5f, 55, 1.6f, new Color(0.93f, 0.91f, 0.88f), new Color(2.6f, 1.45f, 0.62f)) },
             // kerosene: thin brown-grey soot, a contrail only where the air is cold enough
-            { "kerolox", F("kerolox", 2.4f, 0.28f, 4.7e-5f, 45, 0.5f, new Color(0.40f, 0.36f, 0.32f), new Color(1.9f, 1.05f, 0.42f)) },
-            { "methalox", F("methalox", 0.35f, 0.45f, 5.5e-5f, 30, 0, new Color(0.62f, 0.62f, 0.62f), new Color(0.75f, 0.6f, 0.85f)) },
+            { "kerolox", F("kerolox", 2.4f, 0.28f, 4.7e-5f, 28, 0.5f, new Color(0.40f, 0.36f, 0.32f), new Color(1.9f, 1.05f, 0.42f)) },
+            { "methalox", F("methalox", 0.35f, 0.45f, 5.5e-5f, 20, 0, new Color(0.62f, 0.62f, 0.62f), new Color(0.75f, 0.6f, 0.85f)) },
             // hydrogen: only water, so clear until it condenses
-            { "hydrolox", F("hydrolox", 0, 0.95f, 1.2e-4f, 20, 0, Color.white, new Color(0.55f, 0.42f, 0.5f)) },
-            { "hypergolic", F("hypergolic", 0.5f, 0.35f, 5.5e-5f, 25, 0, new Color(0.72f, 0.56f, 0.42f), new Color(0.6f, 0.45f, 0.35f)) },
-            { "jet", F("jet", 0.25f, 1.25f, 6.6e-5f, 15, 0, new Color(0.45f, 0.44f, 0.43f), new Color(0.35f, 0.2f, 0.1f)) },
+            { "hydrolox", F("hydrolox", 0, 0.95f, 1.2e-4f, 14, 0, Color.white, new Color(0.55f, 0.42f, 0.5f)) },
+            { "hypergolic", F("hypergolic", 0.5f, 0.35f, 5.5e-5f, 16, 0, new Color(0.72f, 0.56f, 0.42f), new Color(0.6f, 0.45f, 0.35f)) },
+            { "jet", F("jet", 0.25f, 1.25f, 6.6e-5f, 10, 0, new Color(0.45f, 0.44f, 0.43f), new Color(0.35f, 0.2f, 0.1f)) },
             { "none", null }, { "nuclear", null }
         };
         public static Fuel Named(string n) => all[n];

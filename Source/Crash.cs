@@ -34,7 +34,7 @@ namespace Billow
             var made = AccessTools.Constructor(typeof(FlightState), new Type[0]); if (made == null) throw new Exception("no save hook"); h.Patch(made, prefix: new HarmonyMethod(typeof(Crash), nameof(Saving))); GameEvents.onGameSceneLoadRequested.Add(new Door().Shut);
             var m = AccessTools.Method(typeof(Part), "explode", new[] { typeof(float) }); var j = AccessTools.Method(typeof(Part), "OnPartJointBreak"); if (m == null || j == null) throw new Exception("not found");
             h.Patch(m, prefix: new HarmonyMethod(typeof(Crash), nameof(Wait)) { priority = Priority.First }); h.Patch(j, prefix: new HarmonyMethod(typeof(Crash), nameof(Snap)) { priority = Priority.First }); foreach (var q in new[] { m, j }) h.Patch(q, prefix: new HarmonyMethod(typeof(Crash), nameof(Begin)) { priority = Priority.First - 1 }, finalizer: new HarmonyMethod(typeof(Crash), nameof(End)));
-            var w = AccessTools.Method(typeof(PartBuoyancy), "FixedUpdate"); if (w != null) try { h.Patch(w, transpiler: new HarmonyMethod(typeof(Crash), nameof(Sea))); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] crashes into water run the normal way: " + e.Message); }
+            var u = AccessTools.Method(typeof(Vessel), "Unload"); if (u != null) h.Patch(u, prefix: new HarmonyMethod(typeof(Crash), nameof(Leaves))); var w = AccessTools.Method(typeof(PartBuoyancy), "FixedUpdate"); if (w != null) try { h.Patch(w, transpiler: new HarmonyMethod(typeof(Crash), nameof(Sea))); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] crashes into water run the normal way: " + e.Message); }
             // Dynamic Battery Storage counts the whole power supply of every craft again each time any craft changes: only the one that changed, and once per frame, is enough
             var t = AccessTools.TypeByName("DynamicBatteryStorage.VesselDataManager"); m = t == null ? null : AccessTools.Method(t, "RefreshVesselData", new[] { typeof(Vessel) }); if (m != null) { again = m; h.Patch(m, prefix: new HarmonyMethod(typeof(Crash), nameof(Count))); }
             m = AccessTools.Method(typeof(KSP.IO.IOUtils), "RemoveFlightData"); if (m != null && m.IsStatic && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(Guid)) { files = m; h.Patch(m, prefix: new HarmonyMethod(typeof(Crash), nameof(File))); }
@@ -43,8 +43,31 @@ namespace Billow
         }
         static void Saving() { if (now) return; try { Flush(); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] before saving: " + e); } } class Door { public void Shut(GameScenes s) { try { Clear(); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] leaving: " + e); } } }   // the game's events only take methods of an object
         static bool Ours(Part p) { if (now || !On || due.Count + loose.Count == 0 && Used < Free || p == null || p.State == PartStates.DEAD) return false; var v = p.vessel; return v != null && !v.packed && v.loaded && !v.isEVA && v.vesselType != VesselType.SpaceObject; }
+        // A dropped booster whose nose breaks off first becomes a new craft in the game's eyes. It starts that craft frozen, with no speed, so the booster stood there unharmed (or was removed without a blast when far away).
+        // What burns in unmanned wreckage that has hit the ground this fast goes up all the same
+        class Fate { public Part part; public float time; } static readonly List<Fate> fated = new List<Fate>(); const float TooFast = 60; public static int fates;
+        static bool Low(Part p) { var b = p.vessel.mainBody; Vector3 at = p.transform.position, up = (at - (Vector3)b.position).normalized; RaycastHit h; return Physics.Raycast(at + up * 30, -up, out h, 55, 1 << 15, QueryTriggerInteraction.Ignore) && !(b.ocean && b.GetAltitude(h.point) < 0); }
+        static void Doom(Part p)
+        {
+            try
+            {
+                if (!Options.leaks || !Core.Working || p == null || p.State == PartStates.DEAD) return; var v = p.vessel; if (v == null || v == FlightGlobals.ActiveVessel || !v.loaded || v.packed || v.vesselType != VesselType.Debris || v.srfSpeed < TooFast || v.parts.Count < 2 || v.GetCrewCount() > 0 || !Low(p)) return;
+                Mix m; bool self, solid; foreach (var q in v.parts) if (q != p && q != null && q.State != PartStates.DEAD && q.resourceMass > 0.05f && !fated.Exists(f => f.part == q) && Burn.In(q, out m, out self, out solid) > 50) fated.Add(new Fate { part = q, time = Time.time });
+            }
+            catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] wreckage: " + e.Message); }
+        }
+        static void Fates(Vessel v)   // v: only this craft, at once (the game is about to remove it)
+        {
+            for (int i = fated.Count - 1; i >= 0; i--)
+            {
+                if (i >= fated.Count) continue; var f = fated[i]; var p = f.part; if (p == null || p.State == PartStates.DEAD || p.vessel == null) { fated.RemoveAt(i); continue; } if (v != null ? p.vessel != v : Time.time - f.time < 0.12f) continue;
+                fated.RemoveAt(i); if (waiting.Contains(p) || p.vessel == FlightGlobals.ActiveVessel || p.vessel.GetCrewCount() > 0 || !Low(p)) continue; fates++; bool was = now; if (v != null) now = true; try { p.explode(); } finally { now = was; }
+            }
+        }
+        static bool Leaves(Vessel __instance) { if (fated.Count == 0) return true; try { Fates(__instance); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] wreckage: " + e.Message); } return __instance != null && __instance.state != Vessel.State.DEAD && __instance.parts.Count > 0; }
         static bool Wait(Part __instance, float __0)
         {
+            Doom(__instance);
             if (!Ours(__instance)) return true; if (!waiting.Add(__instance)) { foreach (var q in due) if (q.part == __instance && q.drown) { q.drown = false; q.offset = __0; } return false; }
             due.Add(new Due { part = __instance, offset = __0, high = High(__instance), since = Time.unscaledTime }); queued++; most = Mathf.Max(most, due.Count); return false;
         }
@@ -71,7 +94,7 @@ namespace Billow
         // memory is not cleaned up in the middle of a crash (that alone takes up to a tenth of a second), but at the latest 4 s after it began
         static float paused = -1; static void Resume() { if (paused < 0) return; paused = -1; UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Enabled; }   // spreading it over frames with CollectIncremental was tried: two stalls of 250 ms instead of one of 120
         static float busySince;
-        public static void Tick() { try { Work(false); } catch (Exception e) { now = false; Resume(); Fault(e); } }
+        public static void Tick() { try { if (fated.Count > 0) Fates(null); Work(false); } catch (Exception e) { now = false; Resume(); Fault(e); } }
         static void Work(bool all)
         {
             if (paused >= 0 && (Time.unscaledTime - paused > 4 || Time.unscaledTime - quiet > 1.5f)) Resume();
@@ -91,6 +114,6 @@ namespace Billow
                 foreach (var m in stale) if (m != null && m.Vessel != null && m.Vessel.state != Vessel.State.DEAD) try { again.Invoke(m, new object[] { m.Vessel }); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] power count: " + e.Message); } stale.Clear(); double ms = watch.Elapsed.TotalMilliseconds; spent += ms; worst = Math.Max(worst, ms);
             }
         }
-        public static void Clear() { Resume(); scans.Clear(); Late(true); sunk.Clear(); due.Clear(); loose.Clear(); waiting.Clear(); snapped.Clear(); stale.Clear(); scans.Clear(); }
+        public static void Clear() { Resume(); fated.Clear(); scans.Clear(); Late(true); sunk.Clear(); due.Clear(); loose.Clear(); waiting.Clear(); snapped.Clear(); stale.Clear(); scans.Clear(); }
     }
 }

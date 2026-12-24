@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.2.1 (2026-12-24)
+
+| Before | 1.2.1 |
+|---|---|
+| ![Booster separation, 1.2.0](images/changelog/1.2.1-separation-before.jpg) 1.2.0 | ![Booster separation, 1.2.1](images/changelog/1.2.1-separation-after.jpg) Trails join and stay smooth |
+| ![Trails after separation, 1.2.0](images/changelog/1.2.1-trails-before.jpg) 1.2.0 | ![Trails after separation, 1.2.1](images/changelog/1.2.1-trails-after.jpg) The same from the side |
+| ![Solid boosters, 1.2.0](images/changelog/1.2.1-launch-before.jpg) 1.2.0 | ![Solid boosters, 1.2.1](images/changelog/1.2.1-launch-after.jpg) White flame, orange, then smoke |
+| ![Landing on the Mun, 1.1.2](images/changelog/1.2.1-mun-before.jpg) 1.1.2 | ![Landing on the Mun, 1.2.1](images/changelog/1.2.1-mun-after.jpg) A flat sheet of dust instead of a cloud |
+| ![Fireball, 1.2.0](images/changelog/1.2.1-fireball-before.jpg) 1.2.0 | ![Fireball, 1.2.1](images/changelog/1.2.1-fireball-after.jpg) As big as before, with soil mixed in at the foot |
+
+Camera, moment and landing site differ in most pairs; the two fireballs are the same charge from the same camera.
+
+**Added**
+- Smoke trails that meet slow each other down, mix and drift on as one.
+- Ground dust on worlds without air: a fast, flat sheet that races out from under each engine, leans the way the jet points and settles soon after cut-off.
+- Dust bends round rocks: it piles up in front, jumps over and leaves a gap behind.
+- Exhaust makes wind along the ground that pushes dust and smoke away.
+- "Smoke clears" slider on the Look page, from 0.2 (hangs for minutes, nearer to real life) to 3 (fast). It changes how fast smoke goes, not how thick it starts.
+
+**Changed**
+- Solid boosters have a long flame that turns from white to orange to smoke. Its length follows the thrust.
+- Smoke leaves each nozzle by itself, as wide as that nozzle, and the streams merge further down. This works with parts from any mod.
+- Engines side by side make one plume. Engines that are angled or far apart keep a trail each.
+- Exhaust keeps its full thickness first, then clears at a pace set by the fuel. It clears sooner than in 1.2.0.
+- The cloud on the launch pad goes at the same pace as the trail above it.
+- Methane and hydrogen leave almost no smoke in warm air.
+- Explosions take the colour of the fuel that burns most, are mixed with soil at the foot, and blend with other explosions they touch.
+- Crashes on worlds without air: a short flash and a fast ring of dust along the ground, gone in seconds.
+- Off Kerbin, dust takes the colour of the ground you see, whatever texture mod you use.
+- Landing dust in air is thinner, faster and stays low, with a sunny and a dark side.
+- Launch smoke is smoother and closer in colour to the trail above it.
+- By day the engine lights smoke only close to the flame, so smoke has shadows and depth.
+- Separation motors make only a light puff. The shadow of high smoke is wider and fainter.
+
+**Fixed**
+- Trails of dropped boosters bent into loops, ran in zigzags or sprayed out sideways as a wide skirt.
+- A plume could turn suddenly fat and then thin again as the rocket climbed out of the launch cloud.
+- Smoke went from flat white to dark in an instant when boosters left or engines stopped.
+- Old smoke vanished when a new explosion started.
+- Large explosions became a few puffs, without trails, when two clouds already stood.
+- A dropped booster that lost its nose on impact could disappear without exploding.
+- Trails went through the ground and through buildings.
+- The lower part of a rocket turned white next to its flames by day.
+- The flame trench of the launch pad was missed on many launches, so the launch cloud was sometimes small.
+- Thin trails vanished near big clouds.
+
 ## 1.2.0 (2026-12-23)
 
 | 1.1.2 | 1.2.0 |

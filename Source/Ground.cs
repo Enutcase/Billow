@@ -33,8 +33,16 @@ namespace Billow
             if (near != null && near.rises) s.colour = Color.Lerp(s.colour, near.high, Mathf.InverseLerp(near.from, near.to, (float)b.GetAltitude(p)));   // sand at the water, earth further up
             if (s.built) { s.colour = Color.Lerp(Concrete, s.colour, 0.35f); s.loose *= 0.08f; s.hold *= 2.5f; s.frost = 0; s.name = "built"; }
             s.loose *= Mathf.Lerp(1, 0.4f, Mathf.InverseLerp(25, 50, Vector3.Angle(normal, p - (Vector3)b.position)));   // steep ground is mostly bare rock
-            note = s.name + " loose " + s.loose.ToString("0.00") + " from " + s.hold.ToString("0") + " m/s"; return s;
+            if (!s.built && !b.isHomeWorld) { asked = l; askedAt = Time.time; askedUp = normal; if (skinOf == b && skinN > 0 && (l - skinAt).magnitude < 3000) s.colour = shade; }
+            note = s.name + (s.colour == shade ? " seen " + skin.r.ToString("0.00") + "," + skin.g.ToString("0.00") + "," + skin.b.ToString("0.00") : "") + " sight " + sight + " loose " + s.loose.ToString("0.00") + " from " + s.hold.ToString("0") + " m/s"; return s;
         }
+        // The dust has the colour of the ground as it is drawn, whatever planet or texture mod made it; the lists are only for where it cannot be seen. Kerbin keeps its list (the user wants it so)
+        internal static Vector3d asked, skinAt; internal static Vector3 askedUp; internal static float askedAt = -9, probed = -9; internal static bool waiting; static Color skin, shade; static int skinN; static CelestialBody skinOf;
+        internal static bool Known(CelestialBody b, Vector3d l) => b != null && !b.isHomeWorld && skinOf == b && skinN > 0 && (l - skinAt).magnitude < 3000; internal static Color Shade => shade;
+        internal static Color Lit(CelestialBody b) => b != null && !b.atmosphere ? (skinOf == b && skinN > 0 ? skin : new Color(0.35f, 0.35f, 0.35f)) : Color.black;   // the ground as a lamp, on worlds without a sky
+        static Vector4 sum; static CelestialBody sumOf; internal static string sight = "none";
+        static Color Fine(Color c) { float g = c.grayscale, red = Mathf.Clamp01((c.r - c.b) / Mathf.Max(c.r, 0.01f)); Color p = Color.Lerp(c, new Color(g, g, g), 0.2f - 0.14f * red); p.g += 0.06f * red * g; float up = 1.12f + 0.12f * (1 - g); return new Color(Mathf.Min(p.r * up, 0.9f), Mathf.Min(p.g * up, 0.9f), Mathf.Min(p.b * up, 0.9f)); }
+        internal static void Seen(CelestialBody b, Vector3d at, float[] d) { waiting = false; if (d == null) { sight = "no answer"; return; } if (sumOf != b) { sumOf = b; sum = Vector4.zero; } sum += new Vector4(d[0], d[1], d[2], d[3]); sight = d[3].ToString("0"); if (sum.w < 3) return; d = new[] { sum.x, sum.y, sum.z, sum.w }; sum = Vector4.zero; var c = new Color(d[0] / d[3], d[1] / d[3], d[2] / d[3]); if (c.maxColorComponent < 0.01f) return; if (skinOf != b || (at - skinAt).magnitude > 3000) skinN = 0; if (skinN > 0 && (at - skinAt).magnitude < 200 && c.grayscale < 0.9f * skin.grayscale) return; skin = skinN == 0 ? c : Color.Lerp(skin, c, 0.3f); skinN++; shade = Fine(skin); skinAt = at; skinOf = b; }
         // air along the ground under a jet: k sqrt(thrust / density) / height, a little stronger than what lifts the soil raises little, much stronger all of it
         public static float Gust(float thrust, float height, float thick) => Mathf.Min(3.5f * Mathf.Sqrt(thrust / Mathf.Max(thick, 0.02f)) / Mathf.Max(height, 1), 800);
         public static float Lift(ref Soil s, float gust) => Mathf.Clamp01((gust - s.hold) / 100) * s.loose;
