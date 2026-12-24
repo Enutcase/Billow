@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.2.2 (2026-12-24)
+
+![Space jellyfish](images/jellyfish.jpg)
+
+| Before | 1.2.2 |
+|---|---|
+| ![Trail after a break-up, 1.2.1](images/changelog/1.2.2-trail-before.jpg) 1.2.1: the trail is gone | ![Trail after a break-up, 1.2.2](images/changelog/1.2.2-trail-after.jpg) The trail stays |
+| ![Nozzles, 1.2.1](images/changelog/1.2.2-nozzle-before.jpg) 1.2.1: smoke over the nozzles | ![Nozzles, 1.2.2](images/changelog/1.2.2-nozzle-after.jpg) A clean cone out of each nozzle |
+| ![31 km up, 1.2.1](images/changelog/1.2.2-thin-air-before.jpg) 1.2.1, 31 km up: cut off | ![31 km up, 1.2.2](images/changelog/1.2.2-thin-air-after.jpg) Spreads and thins out with the air |
+| ![Engines over an explosion, before](images/changelog/1.2.2-thrust-before.jpg) Before (an early 1.2.2) | ![Engines over an explosion, 1.2.2](images/changelog/1.2.2-thrust-after.jpg) The exhaust blows a channel through the smoke |
+
+Sky, clouds and moment differ in most pairs.
+
+**Added**
+- Space jellyfish. Near space the exhaust opens into a hollow, glowing bell many kilometres wide, with a bright jet down the middle. It shines at dusk and dawn, while it is still in the sun and the ground is dark, and is faint by day. It is hidden within 4 km and clear from about 11 km away: look from the ground or from another craft.
+- The bell is different every time: uneven thrust, a stronger side, streaks that wind up when the craft rolls. An engine that burns while the craft tumbles leaves a torn, swirling cloud.
+- A cloud when engines stop near space, then vents that sputter. A spinning stage draws a spiral. This is only for the eye: no fuel is used.
+- Dusk colours for high smoke: red and orange low down, then blue where the light has passed the ozone layer, then white. The blue band needs a world with oxygen.
+- Engines blow a channel through smoke at any height, and spread it along the ground.
+- Eddies along the edge of a plume: smooth at the nozzle, curling more and more further down.
+
+**Changed**
+- Smoke of solid boosters follows the air pressure: wider, smoother and fainter with height, gone at about 60 km on Kerbin.
+- Exhaust leaves the nozzle as a smooth cone and breaks up further down.
+- A plume takes up the dust it rises from, and dust keeps the colour of the soil, purple on Eve for example.
+- In thick air, engines carry the smoke of explosions along instead of pushing it sideways.
+- The starting cloud on the ground has no straight edge any more.
+
+**Fixed**
+- The trail of a rocket vanished when it broke up, or when many new trails appeared.
+- The launch cloud vanished when something exploded near it.
+- Trails that met lost smoke.
+- In a dust storm, smoke flickered, broke up into spots and showed the line of the horizon.
+- Smoke covered the nozzles.
+
 ## 1.2.1 (2026-12-24)
 
 | Before | 1.2.1 |

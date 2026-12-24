@@ -37,17 +37,17 @@ namespace Billow
         // A live cloud that has to go (there is room for two) does not vanish: what is left of it goes on as soft puffs that thin out by themselves
         void Leave(Box b, bool now)
         {
-            if (b == null || b.dead || b.vac || b.map == null || b.fade < 0.03f || b.mass < 1) return; var all = new List<KeyValuePair<float, Vector3>>(); float side = b.mapSide * 2, r = side * 0.62f;
+            if (b == null || b.dead || b.vac || b.map == null || b.fade < 0.03f || b.mass < 1) return; var all = new List<KeyValuePair<float, Vector3>>(); float side = b.mapSide * 2, r = side * 0.72f, stay = b.life > 0 && b.blast <= 0 ? Mathf.Clamp(b.life - b.quiet / 1.6f * Options.clear, 8, 60) : 0;
             for (int x = 0; x < 16; x += 2) for (int y = 0; y < 8; y += 2) for (int z = 0; z < 16; z += 2)
             {
                 float m = 0; Vector3 mid = Vector3.zero; for (int k = 0; k < 8; k++) { int a = x + (k & 1), e = y + ((k >> 1) & 1), c = z + (k >> 2); float s = Mathf.Clamp(b.map[8 + 4 * (a + 16 * (e + 8 * c)) + 3], 0, 3); m += s; mid += new Vector3(a + 0.5f, e + 0.5f, c + 0.5f) * s; }
-                if (m > 0.3f) all.Add(new KeyValuePair<float, Vector3>(m / 8, mid / m * b.mapSide));
+                if (m > 0.12f) all.Add(new KeyValuePair<float, Vector3>(m / 8, mid / m * b.mapSide));
             }
             all.Sort((p, q) => q.Key.CompareTo(p.Key)); Color tint = b.blast > 0 ? Color.Lerp(new Color(0.9f, 0.9f, 0.9f), b.soot, 0.85f) : Color.Lerp(new Color(0.93f, 0.92f, 0.90f), b.pad == null && Options.dust ? b.earth : b.soot, 0.4f);
-            for (int i = 0; i < all.Count && i < 48; i++)
+            for (int i = 0; i < all.Count && i < 64; i++)
             {
                 Vector3 p = all[i].Value; Vector3d at = b.mapAt + b.E * p.x + b.U * p.y + b.N * p.z; float ext = Mathf.Min(all[i].Key, 1.2f) * Sigma * b.fade * 0.8f; Vector3 way = LocalDir((Vector3d)Dir(b.E)) * Rnd(-1, 1) + LocalDir((Vector3d)Dir(b.N)) * Rnd(-1, 1);
-                var a = new Node { pos = at - (Vector3d)way * (side * 0.2f), r0 = r * Rnd(0.85f, 1.15f), grow = r * 0.14f, show = 1, soot = ext * Mathf.PI * r * r / 1.9f, sootLife = Rnd(10, 18), wetLife = 1, cool = 1, ash = tint, link = true }; var c = a; c.pos = at + (Vector3d)way * (side * 0.2f); c.link = false; var t = new Trail { kind = "puff" }; if (now) t.born = Time.time - 1; t.n.Add(a); t.n.Add(c); trails.Add(t);
+                var a = new Node { pos = at - (Vector3d)way * (side * 0.2f), r0 = r * Rnd(0.85f, 1.15f), grow = r * 0.14f, show = 1, soot = ext * Mathf.PI * r * r / 1.9f, sootLife = stay > 0 ? stay * Rnd(0.85f, 1.1f) : Rnd(14, 24), wetLife = 1, cool = 1, ash = tint, link = true }; var c = a; c.pos = at + (Vector3d)way * (side * 0.2f); c.link = false; var t = new Trail { kind = "puff" }; if (now) t.born = Time.time - 1; t.n.Add(a); t.n.Add(c); trails.Add(t);
             }
         }
         void Clear(Box b) { if (b == null) return; if (!b.rush) Leave(b, true); if (b == gone) { gone.Free(); gone = null; } else if (b == box) { box.Free(); box = null; booms.Clear(); } }
@@ -90,7 +90,7 @@ namespace Billow
             {
                 bool near = box != null && !box.dead && box.blast > 0 && (l - box.at).magnitude < box.blast * 1.6f; if (near) l = box.Hold(l, box.cell * 8.5f);   // a piece blowing up at the edge of the smoke volume still feeds it
                 bool fits = box != null && !box.dead && box.Inside(l, box.cell * 8) && box.cell < r * 0.6f && box.cell > r * 5.2f / Box.NX * 0.5f, lesser = box != null && !box.dead && box.blast > 0 && box.age < 25 && r < box.blast * (near ? 1.3f : 0.6f);
-                if (!fits && box != null && !box.dead && box.blast <= 0 && box.quiet < 3 && !box.Inside(l) && !(r > 25 && (gone == null || gone.dead))) lesser = true;   // a large one does, while there is room for both: the launch cloud then stands and thins out   // a wreck going up somewhere else does not take the volume from a launch cloud that is still being fed
+                if (!fits && box != null && !box.dead && box.blast <= 0 && box.quiet < 3 && !box.Inside(l) && !(r > 25 && box.pad == null && (gone == null || gone.dead))) lesser = true;   // a large one does, while there is room for both: the launch cloud then stands and thins out   // a wreck going up somewhere else does not take the volume from a launch cloud that is still being fed
                 Vector3d mid = l; float own = Mathf.Clamp(r * 5.2f / Box.NX, 0.35f, 5), both = !fits && !lesser && box != null ? box.Both(l, own, out mid) : 0;
                 if (!fits && !lesser && both == 0 && box != null && !box.dead && gone != null && !gone.dead && gone.fade > 0.3f && r < Mathf.Max(box.blast, gone.blast) * 1.5f) { var old = Spare(r); if (old == null) lesser = true; else Clear(old); }   // two clouds stand already: this one goes up as puffs instead of wiping one out
                 if (both > 0 && !aloft && !box.open) { var old = box; box = null; box = new Box(this, mid + (Vector3d)(l / l.magnitude) * (high < 1e8f ? -high : 0), both, null, false, old); old.Free(); fits = true; blastNote += " takes the old smoke along"; }

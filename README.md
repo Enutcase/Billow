@@ -4,7 +4,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 ![A rocket crashes near the Space Center](images/crash.webp)
 
-**[Download Billow-1.2.1.zip](https://github.com/Enutcase/Billow/releases/download/v1.2.1/Billow-1.2.1.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.2.1)
+**[Download Billow-1.2.2.zip](https://github.com/Enutcase/Billow/releases/download/v1.2.2/Billow-1.2.2.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.2.2)
 
 ## Before you install
 
@@ -18,7 +18,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 1. Close KSP.
 2. If `GameData/000_Harmony` is missing, install [Harmony 2](https://github.com/KSPModdingLibs/HarmonyKSP/releases) first.
-3. Download `Billow-1.2.1.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
+3. Download `Billow-1.2.2.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
 4. Open the zip and copy its `GameData` folder into your KSP folder, the one with `KSP_x64.exe`. Say yes to merging.
 5. Check that this file exists: `GameData/Billow/Plugins/Billow.dll`. If you see `GameData/GameData` or `GameData/Billow/Billow`, it went one folder too deep.
 6. Start KSP and launch something. Engine smoke should appear straight away.
@@ -44,6 +44,7 @@ Install the version of each mod that works with your copy of KSP. Billow was dev
 
 - **Engine smoke** that depends on the fuel and the air pressure, leaves each nozzle by itself, drifts with the wind and mixes with other smoke it meets
 - **Booster flames** that turn from white to orange to smoke
+- **Space jellyfish**: near space the exhaust opens into a glowing bell, kilometres wide, best seen from the ground shortly after sunset. High smoke turns red, orange, blue and white on the way up
 - **Launch pad cloud** that follows the ground and the flame trench
 - **Explosions** tuned to footage of 40 real rocket failures. Fire, soot and smoke follow the fuel on board, the air pressure and the speed of the craft
 - **Burning wreckage**: torn-off tanks leak burning fuel and trail smoke
@@ -55,6 +56,9 @@ Install the version of each mod that works with your copy of KSP. Billow was dev
 
 | | |
 |---|---|
+| ![Space jellyfish](images/jellyfish.jpg) Space jellyfish at dusk, 60 km away | ![Tumbling stage](images/jellyfish-tumbling.jpg) A stage that tumbles while it burns |
+| ![Dusk colours](images/dusk-colours.jpg) A big booster at dusk: the colours of the light on the way up | ![Duna, Eve, Laythe and Jool](images/jellyfish-worlds.jpg) At Duna, Eve, Laythe and Jool |
+| ![Exhaust through smoke](images/thrust.jpg) Exhaust blows through the smoke of an explosion | ![Launch on Eve](images/eve.jpg) Launch on Eve |
 | ![Solid boosters](images/boosters.jpg) Solid boosters | ![Booster separation](images/separation.jpg) Booster separation: the trails join into one column |
 | ![Booster separation at night](images/night-separation.jpg) The same at night | ![Fireball](images/fireball.jpg) 30 tonnes of fuel |
 | ![Launch](images/launch.jpg) Launch ([video](videos/launch.mp4)) | ![Explosion](images/crash.jpg) Crash on land ([video](videos/crash-on-land.mp4)) |
@@ -64,7 +68,7 @@ Install the version of each mod that works with your copy of KSP. Billow was dev
 | ![Landing on Duna](images/dust.jpg) Landing on Duna | ![Landing on the Mun](images/mun.jpg) Landing on the Mun, without air |
 | ![Wheel dust](images/wheels.jpg) Dust from each tyre | |
 
-The first two rows and the landings: 1.2.1 at the standard picture quality of 150. The rest: 1.2.0 at 200 (wheel dust: 1.1.2). The sky, clouds and plants come from other mods. Clips are filmed at a fixed 30 fps, not in real time.
+The first three rows: 1.2.2, some from test builds made just before it; the next two rows and the landings: 1.2.1, both at the standard picture quality of 150. The rest: 1.2.0 at 200 (wheel dust: 1.1.2). The sky, clouds and plants come from other mods. Clips are filmed at a fixed 30 fps, not in real time.
 
 ## Settings
 
@@ -98,7 +102,7 @@ Looking along a long smoke trail costs the most. If it is slow, lower **Picture 
 
 When you [open an issue](https://github.com/Enutcase/Billow/issues), add those log lines, your KSP version and your mod list. `KSP.log` can hold your Windows user name; remove it first.
 
-Not tested: Linux, macOS, very large craft, most other planets.
+Tried on Kerbin, the Mun, Duna, Eve, Laythe and above Jool. Not tested: Linux, macOS, very large craft, other planets.
 
 See [what changed in each version](CHANGELOG.md).
 
