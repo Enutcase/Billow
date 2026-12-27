@@ -87,7 +87,10 @@ RWStructuredBuffer<float> _Stats : register(u1);
 RWStructuredBuffer<float4> _OutL : register(u2);
 RWStructuredBuffer<uint> _Tally : register(u3);   // for a report: rays through smoke, rays that went past the step limit, steps in all
 RWStructuredBuffer<uint> _OutTiles : register(u1);
-#define TILE 1002
+#define TILE ((uint)_Lean.z)   // Budget.Tile
+#define OVER 1.7
+float4 _Turn;    // Press: which colour of the chessboard
+float4 _Lean;    // 1 = Performance mode: simpler shadows; most rays for one point of the picture; room for pieces in a square of the picture
 static const float4 _Test = float4(1, 0, 0.0026, 1);   // x detail fade by pixel size, y by step, z least step per metre, w steps tied to the cloud
 
 float3 UV(float3 cell) { return (cell + 0.5) / _N.xyz; }
@@ -120,7 +123,7 @@ float Dome(float3 p, int per)
 [numthreads(4, 4, 4)] void Clear(uint3 id : SV_DispatchThreadID) { _Out4[id] = 0; }
 
 // ---- fluid ----
-float4 _Way;   // the way the craft flew when it burst (length 1, w = how much it stretches the blast)
+float4 _Ways[16];   // for each blast in _Jets: the way its part flew when it burst (length 1), w = how much that stretches it; below 0: squeezed between two craft along that way
 float4 _Open;   // x 1 = this volume hangs in the air: no floor under it
 bool Solid(int3 c) { if (c.y < 0) return _Open.x < 0.5; return _Ground[clamp(c, 0, (int3)_N.xyz - 1)] > 0.5; }
 float Above(float3 m) { int3 c = m / _N.w; for (int i = 1; i < 5; i++) if (Solid(c - int3(0, i, 0))) return i - 0.5; return 9; }   // cells above whatever is below
@@ -140,7 +143,7 @@ void Jets(float3 m, out float3 push, out float hold, out float4 add, out float b
     push = 0; hold = 0; add = 0; burst = 0; float h = Above(m); float n = _NoiseTex.SampleLevel(sampler_NoiseTex, m / (_N.w * 34) + _T.y * float3(0.31, -0.63, 0.27), 0);
     for (int j = 0; j < (int)_Grid.x; j++)
     {
-        float4 a = _Jets[j * 4], b = _Jets[j * 4 + 1], c = _Jets[j * 4 + 2]; float3 d = m - a.xyz;
+        float4 way4 = _Ways[j]; float4 a = _Jets[j * 4], b = _Jets[j * 4 + 1], c = _Jets[j * 4 + 2]; float3 d = m - a.xyz;
         if (b.w < 0)   // a blast: c = expansion, soot, heat, dust per s
         {
             // several bursts, not one: tanks open one after another, to different sides and with different force. On the ground they run out sideways, so the fire starts wide, lopsided and low, never as a ball
@@ -149,14 +152,15 @@ void Jets(float3 m, out float3 push, out float hold, out float4 add, out float b
                 float seed = floor(code / 2), age = code - seed * 2, flat1 = _Open.x > 0.5 ? 0.85 : 0.42; float3 away = 0; float best = 0;
                 [loop] for (int g = 0; g < 6; g++)
                 {
-                    float3 h = float3(H(float3(seed, g, 1.3)), H(float3(seed, g, 5.7)), H(float3(seed, g, 9.1))); float an = 6.2832 * (g / 6.0 + 0.22 * h.x), size1 = g == 0 ? (_Open.x > 0.5 ? 0.50 : 0.64) : lerp(0.26, 0.74, h.y * h.y), late = g == 0 ? 0 : (_Open.x > 0.5 ? 0.5 : 0.34) * h.z, on = saturate((age - late) / (1 - late)); if (on <= 0) continue;
+                    float3 h = float3(H(float3(seed, g, 1.3)), H(float3(seed, g, 5.7)), H(float3(seed, g, 9.1))); float an = 6.2832 * (g / 6.0 + 0.22 * h.x), size1 = g == 0 ? (_Open.x > 0.5 ? 0.50 : 0.64) : lerp(0.26, 0.74, h.y * h.y), late = g == 0 ? 0 : (_Open.x > 0.5 ? 0.5 : 0.34) * h.z, on = saturate((age - late) / (1 - late)); if (on <= 0 && (_Open.x <= 0.5 || abs(way4.w) >= 0.25 || age <= late * 0.35)) continue;
                     float3 way = float3(cos(an), _Open.x > 0.5 ? (h.z * 2 - 1) * 0.9 : 0.02 + 0.58 * h.y * h.z, sin(an)); float reach = lerp(0.42, 0.95, h.x);
-                    if (_Open.x > 0.5) { float3 ax = float3(H(float3(seed, 31, 2.3)), H(float3(seed, 37, 4.1)), H(float3(seed, 41, 7.7))) * 2 - 1; ax /= max(length(ax), 0.2); ax = lerp(ax, _Way.xyz, _Way.w); ax.y *= 0.8; float3 w3 = h * 2 - 1; way = ax * (g % 3 == 2 ? -0.7 : 1) + w3 * 0.85; way /= max(length(way), 0.2); reach = min(lerp(0.45, 1.55, h.x * h.x), 0.36 + size1 * 0.95); /* never so far that it hangs loose */ }   // in the air: along one leaning axis, further to one side, some far out; an even ring of bursts gave a ball again
-                    else if (_Way.w > 0) { way.xz = way.xz * (1 - 0.6 * _Way.w * length(_Way.xz)) + _Way.xz * _Way.w * (0.5 + 1.1 * h.y); reach *= 1 + 0.5 * _Way.w * length(_Way.xz); }   // low over ground or sea: they run on the way the craft came in
+                    if (_Open.x > 0.5) { float3 ax = float3(H(float3(seed, 31, 2.3)), H(float3(seed, 37, 4.1)), H(float3(seed, 41, 7.7))) * 2 - 1; ax /= max(length(ax), 0.2); ax = lerp(ax, way4.xyz, saturate(way4.w * 1.15)); ax.y *= 0.8; float3 w3 = h * 2 - 1; way = ax * (g % 3 == 2 ? lerp(-0.7, -0.45, saturate(way4.w)) : 1) + w3 * lerp(0.85, 0.32, saturate(way4.w)); if (way4.w < 0) { float3 s1 = normalize(cross(way4.xyz, abs(way4.y) < 0.8 ? float3(0, 1, 0) : float3(1, 0, 0))), s2 = cross(way4.xyz, s1); float a2 = 6.2832 * (g / 5.0 + 0.16 * h.x + H(float3(seed, 47, 3.9))); way = s1 * cos(a2) + s2 * sin(a2) + w3 * 0.45; size1 = g == 0 ? 0.62 : lerp(0.42, 0.66, h.y); } /* pressed between two craft: it squirts out all round, across the way they came, further on one side than on the other */ way /= max(length(way), 0.2); reach = min(lerp(0.45, 1.55, h.x * h.x), 0.36 + size1 * 0.95) * (1 + 0.45 * max(way4.w, 0)); /* never so far that it hangs loose */
+                        float calm = way4.w < 0 ? 0 : 1 - saturate(way4.w / 0.25); if (calm > 0) { float y1 = 1 - (g + 0.5) / 3.0, a1 = g * 2.39996 + 6.2832 * H(float3(seed, 43, 6.1)); float3 all1 = float3(cos(a1) * sqrt(1 - y1 * y1), y1, sin(a1) * sqrt(1 - y1 * y1)) + w3 * 0.28; size1 = lerp(size1, g == 0 ? 0.62 : lerp(0.44, 0.64, h.y), calm); way = lerp(way, all1 / max(length(all1), 0.2), calm); reach = lerp(reach, lerp(0.74, 1.0, h.x), calm); on = lerp(on, saturate((age - late * 0.35) / (1 - late * 0.35)), calm); }   /* nothing flies: it opens to every side, only not equally far (user, 2026-12-24) */ }   // in the air: along one leaning axis, further to one side, some far out; an even ring of bursts gave a ball again
+                    else if (way4.w > 0) { way.xz = way.xz * (1 - 0.6 * way4.w * length(way4.xz)) + way4.xz * way4.w * (0.5 + 1.1 * h.y); reach *= 1 + 0.5 * way4.w * length(way4.xz); }   // low over ground or sea: they run on the way the craft came in
                     float3 e2 = d - way * (g == 0 ? 0.12 : reach * lerp(0.45, 1, age)) * a.w; e2.y /= lerp(flat1, 1, 0.45 * h.x + 0.25 * age);
                     float R1 = max(a.w * size1 * lerp(0.55, 1, on), _N.w * 1.2), l1 = length(e2); if (l1 > R1 * 1.9) continue; float dn = _NoiseTex.SampleLevel(sampler_NoiseTex, e2 / max(l1, 0.01) * 0.34 + h * 7, 0), w1 = saturate((1 - l1 / R1 + (n - 0.42) * 0.5 + (dn - 0.42) * 1.3) * 3); /* dn: each burst throws tongues of its own, they grow with it */ if (w1 > best) { best = w1; away = e2 * lerp(0.75, 1.3, h.y); } w0 = max(w0, w1);
                 }
-                rich = clamp(1 + (_NoiseTex.SampleLevel(sampler_NoiseTex, m / (_N.w * 58) + 0.37, 0) - 0.42) * 3.2, 0.35, 1.7); burst += w0 * c.x * clamp(1 + (rich - 1) * 0.9 + (n - 0.42) * 1.6, 0.1, 2.2); if (w0 * 0.6 > hold) { hold = w0 * 0.6; push = away * (c.x / 3) + d * (c.x / 9) + float3(_Way.x, max(_Way.y, 0), _Way.z) * (_Way.w * a.w * c.x * 0.30); }
+                rich = clamp(1 + (_NoiseTex.SampleLevel(sampler_NoiseTex, m / (_N.w * 58) + 0.37, 0) - 0.42) * 3.2, 0.35, 1.7); burst += w0 * c.x * clamp(1 + (rich - 1) * 0.9 + (n - 0.42) * 1.6, 0.1, 2.2); if (w0 * 0.6 > hold) { hold = w0 * 0.6; push = away * (c.x / 3) + d * (c.x / 9) + float3(way4.x, max(way4.y, 0), way4.z) * (max(way4.w, 0) * a.w * c.x * 0.30); }
             } }
             else w0 = saturate((1 - length(d) / a.w + (n - 0.42) * 0.30) * 3);
             add.x += w0 * c.y; add.w += w0 * c.z * rich; /* rich and lean pockets: whole regions burn brighter than others */
@@ -223,13 +227,12 @@ float3 W(int3 c) { return Solid(c) ? 0 : V(c); }
 }
 // _Light holds the pressure here, _Aux.x the divergence. Solid neighbours push back, the box is open at the sides and the top
 float P(int3 c, float own) { if (Solid(c)) return own; if (any(c < 0) || any(c > (int3)_N.xyz - 1)) return 0; return _Light[c]; }
-[numthreads(4, 4, 4)] void Press(uint3 id : SV_DispatchThreadID)   // the ground map says which neighbours are solid (bits 1 to 32); past the sides a read gives 0
+float Pr(int3 c) { return any(c < 0) || any(c >= (int3)_N.xyz) ? 0 : _Out1[c]; }
+[numthreads(4, 4, 4)] void Press(uint3 id : SV_DispatchThreadID)   // the ground map says which neighbours are solid (bits 1 to 32); past the sides a read gives 0. In place, one colour of a chessboard at a time with some overshoot: 11 rounds (22 half passes) leave the error of 26 whole passes of the old kind
 {
-    if (Outside(id)) return; int3 c = id; float o = _Light[c], g = _Ground[c]; uint b = g > 0.5 ? 0 : (uint)(g * 255 + 0.5);
-    float p = 0; if (b == 0 && g <= 0.5) p = _Light[c + int3(1, 0, 0)] + _Light[c - int3(1, 0, 0)] + _Light[c + int3(0, 1, 0)] + _Light[c - int3(0, 1, 0)] + _Light[c + int3(0, 0, 1)] + _Light[c - int3(0, 0, 1)];
-    else if (g > 0.5) { _Out1[id] = o; return; }
-    else p = ((b & 1) ? o : _Light[c + int3(1, 0, 0)]) + ((b & 2) ? o : _Light[c - int3(1, 0, 0)]) + ((b & 4) ? o : _Light[c + int3(0, 1, 0)]) + ((b & 8) ? o : _Light[c - int3(0, 1, 0)]) + ((b & 16) ? o : _Light[c + int3(0, 0, 1)]) + ((b & 32) ? o : _Light[c - int3(0, 0, 1)]);
-    _Out1[id] = (p - _Aux[c].x * _N.w * _N.w) / 6;
+    int3 c = id; c.x = c.x * 2 + ((c.y + c.z + (int)_Turn.x) & 1); if (Outside(c)) return; float o = _Out1[c], g = _Ground[c]; if (g > 0.5) return; uint b = (uint)(g * 255 + 0.5);
+    float p = ((b & 1) ? o : Pr(c + int3(1, 0, 0))) + ((b & 2) ? o : Pr(c - int3(1, 0, 0))) + ((b & 4) ? o : Pr(c + int3(0, 1, 0))) + ((b & 8) ? o : Pr(c - int3(0, 1, 0))) + ((b & 16) ? o : Pr(c + int3(0, 0, 1))) + ((b & 32) ? o : Pr(c - int3(0, 0, 1)));
+    _Out1[c] = o + OVER * ((p - _Aux[c].x * _N.w * _N.w) / 6 - o);
 }
 [numthreads(4, 4, 4)] void Project(uint3 id : SV_DispatchThreadID)
 {
@@ -348,6 +351,10 @@ float Order(uint2 p) { uint a = p.x ^ p.y; return ((a & 1) * 8 + (p.y & 1) * 4 +
 float IGN(float2 p) { return frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715)))); }
 float Eye(float z) { float n = _Cam.w, f = _Ray0.w; return n * f / (z * (f - n) + n); }
 static float foot;   // how much of the world one sample stands for; finer detail than that is averaged, or it would flicker
+// Dust that a blast throws where there is no air: nothing holds or stirs it, so each grain keeps the speed it left with. The place of a grain, less its fall, divided by the time is that speed: detail counted by it flies with every grain and opens as the cloud does.
+// Carried by each puff for itself it was squeezed into dark arcs wherever two puffs that fly apart overlap. xyz: where it all came from, falling along; w: one over the time, 0 = there is none
+float4 _Loose;
+float TexL(float3 v, float size) { return _NoiseTex.SampleLevel(sampler_NoiseTex, v / size, max(log2(max(foot, 1e-4) * 64 * _Loose.w / size), 0)); }
 float Tex(float3 m, float size) { return _NoiseTex.SampleLevel(sampler_NoiseTex, m / size, max(log2(max(foot, 1e-4) * 64 / size), 0)); }
 float InSphere(float3 o, float3 d, float R, float end) { float b = dot(o, d), q = b * b - (dot(o, o) - R * R); if (q <= 0) return 0; q = sqrt(q); return max(min(-b + q, end) - max(-b - q, 0), 0); }
 float3 Warp(float3 m, float ga) { return float3(Tex(m, ga * 18), Tex(m.yzx + 7, ga * 18), Tex(m.zxy + 13, ga * 18)) - 0.42; }
@@ -357,11 +364,18 @@ float Curls(float3 m, float ga, float k) { big = 0.45 + Lob(m, ga * 26) * sqrt(k
 float Curls2(float3 m, float ga, float k) { return 0.45 + Lob(m, ga * 26) * sqrt(k) * 0.58 + Lob(m.zxy, ga * 10) * k * k * 0.30; }   // k = how little it has been squeezed: small crumbs go first, the big lobes stay
 // the detail rides on the smoke (flow), so billows roll and stretch with it instead of boiling in place
 static float pale, open;
-float3 Fire(float f, float pale) { return lerp(lerp(lerp(float3(1, 0.115, 0.006), float3(1, 0.36, 0.05), saturate(f * 1.6)), float3(1, 0.76, 0.40), saturate(f * 2.2 - 1.3)), lerp(float3(0.34, 0.13, 0.20), float3(0.62, 0.50, 0.62), f), pale) * (1 - 0.88 * pale); }   // sooty flames shine orange; clean ones (methane, hydrogen) burn pale and faint
+float4 _FireA, _FireB, _FireC;   // colours of sooty fire: edge, middle, core
+float4 _FlameA, _FlameB;   // the glowing stretch behind an engine: orange, white-hot
+float4 _Dim;   // what smoke leaves of red, green and blue in its shadow
+float3 Fire(float f, float pale) { return lerp(lerp(lerp(_FireA.rgb, _FireB.rgb, saturate(f * 1.6)), _FireC.rgb, saturate(f * 2.2 - 1.3)), lerp(float3(0.34, 0.13, 0.20), float3(0.62, 0.50, 0.62), f), pale) * (1 - 0.88 * pale); }   // sooty flames shine orange; clean ones (methane, hydrogen) burn pale and faint
+#define BILLOWS 3.2   // how deep the folds between the billows of a trail cut. 2.2 was still smooth close by, 4.4 tore holes
+float Tex(float3 m, float size); float Lob(float3 m, float size); static float billows = 0;
+// Billows of a trail: packed domes about as wide as its radius, on another cut through the noise than its fine detail, stronger here and weaker there. They hang in the air and differ all round the trail. The row of eddies (curl) returns at even steps on both sides at once, so more of that gave ribs (user, 2026-12-24 and 25)
+float Lump(float3 m, float z, float fr) { m = m.yzx + float3(17.3, 5.9, 41.1); float some = lerp(Tex(m.zxy, z * 2), Tex(m.zxy, z * 4), fr); return (lerp(Lob(m, z), Lob(m, z * 2), fr) + 0.03) * lerp(0.45, 1.5, saturate((some - 0.28) * 2.6)); }
 float Deep(float3 off, float R, float3 ax, float3 m, float z, float fr)   // smoke between here and the sun inside this puff, metres
 {
     float3 sp = _Sun.xyz - ax * dot(_Sun.xyz, ax); float A2 = max(dot(sp, sp), 0.03), B2 = dot(off, sp), way = (-B2 + sqrt(max(B2 * B2 + A2 * (R * R - dot(off, off)), 0))) / A2; way = min(way, 5 * R);
-    float3 ms = m + Skew(_Sun.xyz) * R * 0.3, o2 = off + _Sun.xyz * R * 0.3; o2 -= ax * dot(o2, ax); float n2 = lerp(Tex(ms, z), Tex(ms, z * 2), fr), s2 = saturate((1 - length(o2) / R) * 1.55 + (n2 - 0.5) * 1.7); return s2 * 0.45 * R + max(way - 0.3 * R, 0) * 0.55;
+    float3 ms = m + Skew(_Sun.xyz) * R * 0.3, o2 = off + _Sun.xyz * R * 0.3; o2 -= ax * dot(o2, ax); float n2 = lerp(Tex(ms, z), Tex(ms, z * 2), fr), s2 = (1 - length(o2) / R) * 1.55 + (n2 - 0.5) * 1.7; [branch] if (billows > 0.02) s2 += Lump(ms, z, fr) * BILLOWS * billows; s2 = saturate(s2); return s2 * 0.45 * R + max(way - 0.3 * R, 0) * 0.55;
 }
 // thick smoke is still opaque at a tenth of its density, so a straight fade at the walls of the volume showed as a wall. Steeper, and round at the corners
 float Rim3(float3 eg) { float3 f = saturate((eg - 1.5) / float3(12, 9, 12)); float a = f.x * f.z * f.y; return a * sqrt(a); }
@@ -454,6 +468,7 @@ float Foam(float3 p, float far)
 }
 // A dust storm has no front: it begins at the camera and goes on behind the smoke. One distance for each pixel then says nothing, and smoke flipped between before and behind it, dot by dot and along the horizon
 // (user, Duna, 2026-12-24). So the picture as a whole gets one figure: how much a metre of the dust takes away (x), and how far the camera is inside it (y). It glides, so it cannot flicker
+StructuredBuffer<float4> _Label;   // two for each piece: when it left a still nozzle, as a length | how closely those lengths lie here, as a power of two | 0 | 1 = use this; then a direction across the plume
 StructuredBuffer<float4> _Mouth;   // two for each piece of trail: a point on the rim of its nozzle, how lumpy it is | which way it blows, radius of the nozzle if the smoke is to be kept behind its rim, or 0
 StructuredBuffer<float4> _FogIn; RWStructuredBuffer<float4> _FogOut; float4 _FogT;   // x = share of the new value, y = 1: the clouds mod gives picture and distance
 float4 CloudPix(float2 uv) { float2 s = _Deck.w * float2(1, _Full.y / _Full.x); return _Clouds[min((uint2)(max(uv, 0) * s), (uint2)s - 1)]; }
@@ -470,8 +485,12 @@ float Middle(inout float v[64], int n) { if (n < 1) return 0; for (int i = 1; i 
     float a = Middle(g, ng), b = Middle(s, ns), k = ng + ns > 0 ? (a * ng + b * ns) / (ng + ns) : _FogOut[0].x, inside = smoothstep(0.10, 0.38, near); float4 was = _FogOut[0]; if (!(was.x >= 0 && was.x < 10)) was = 0; if (was.y < 0.01) was.x = k;
     _FogOut[0] = float4(lerp(was.x, k, _FogT.x), lerp(was.y, inside, _FogT.x), 0, 0); _FogOut[1] = float4(a, b, ng, near);
 }
-#define LIST 96
+#define LIST 160
 #define ACT 44
+#define AGREE 0.06   // two rays that differ by less than this are enough
+#define LATE 8.0   // past the step limit the steps double every so many
+#define ENOUGH 40   // a ray that goes through more pieces than this looks down a trail
+#define EARLY 0.4   // it takes longer steps from this share of the limit on
 float2 Span(uint i, float3 d)   // from where to where this piece of trail can touch the ray; y below 0 = never
 {
     float4 A = _Nodes[i], B = _Nodes[i + 3]; float3 o = A.xyz - _Cam.xyz, u = B.xyz - A.xyz; float ud = dot(u, d), uu = max(dot(u, u), 1e-6), den = uu - ud * ud, od = dot(o, d), s = den > uu * 1e-5 ? saturate((ud * od - dot(u, o)) / den) : 0, wide = max(A.w, B.w) * 1.13;
@@ -485,6 +504,58 @@ float3 Nudge(float3 p)
 }
 // smoke that rushes past close by is only a smear: longer steps and no crumbs there. v = metres it moves past the camera in a frame. Smoke that flies along with you keeps its detail
 float Rush(float v, float t) { return saturate(v * 1.5 / max(t, 1) - 0.3); }
+#define BELLMOST 220   // samples of bells for each ray, for all its pieces together; a long bell gets coarser, not endless
+#define MIST 0.09   // from inside a bell gets hardly brighter than this
+float4 _Bell;   // x: how much brighter a bell is drawn from close by, 1 at the standard distance of 4 km, up to 8 for a player who set it lower
+float4 _Flare;   // a dropped booster that burns again near space: where, strength
+// The bell of an engine near space, from afar and from inside (_Open.w = 1, up to 2 with the camera inside). The steps of Trace search all pieces at every step and work out all kinds of smoke: 20 ms a frame from inside (measured 2026-12-26).
+// A bell needs no search: its slices are cut by planes that neighbours share (Cuts in Bloom.cs, in _Twin), so each ray crosses them one after the other, without gaps, overlaps or seams. Gas this thin neither shades itself nor hides much.
+// Head: a hollow dome with a jet. Tail: older gas drifts in the winds up there and is drawn out into wisps, the tentacles. From inside: a faint mist that shimmers, no shape and no colours (user, 2026-12-26).
+void BellNear(uint at, uint tiled, float3 d, float end, float jit, float smoke, inout float first, inout float3 col, inout float tr, inout float farS, inout float farW)
+{
+    float inside = saturate(_Open.w - 1), cs = dot(d, _Sun.xyz), ph = lerp(HG(cs, 0.55), HG(cs, -0.2), 0.45), thick = 0, away = 0, all = 0; float3 sum3 = 0; int spent = 0;   // spent: samples of this ray so far
+    [loop] for (uint q = 1; q <= tiled; q++)
+    {
+        uint i = _Tiles[at + q] * 3, mi = i / 3 * 2; if (_Mouth[mi].w > -1.9) continue; float2 sp = Span(i, d); if (sp.y <= 0 || sp.x > end) continue; float4 A = _Nodes[i], B = _Nodes[i + 3], ea = _Nodes[i + 1], eb = _Nodes[i + 4]; float3 u = B.xyz - A.xyz; float uu = max(dot(u, u), 1e-3);
+        // from plane to plane
+        float3 n0 = _Twin[i].xyz, n1 = _Twin[i + 3].xyz; float a0 = dot(_Cam.xyz - A.xyz, n0), b0 = dot(d, n0), a1 = dot(_Cam.xyz - B.xyz, n1), b1 = dot(d, n1); float t0 = max(sp.x, 0.5), t1 = min(sp.y, end);
+        if (abs(b0) < 1e-5) { if (a0 < 0) continue; } else if (b0 > 0) t0 = max(t0, -a0 / b0); else t1 = min(t1, -a0 / b0);
+        if (abs(b1) < 1e-5) { if (a1 > 0) continue; } else if (b1 > 0) t1 = min(t1, -a1 / b1); else t0 = max(t0, -a1 / b1);
+        // and only as far as its widest radius reaches
+        float R0 = max(A.w, B.w) * 1.12; float3 un = u / sqrt(uu), oc = _Cam.xyz - A.xyz; oc -= un * dot(oc, un); float3 dp = d - un * dot(d, un); float qa = dot(dp, dp), qb = dot(oc, dp), qc = dot(oc, oc) - R0 * R0; if (qa > 1e-6) { float dis = qb * qb - qa * qc; if (dis <= 0) continue; dis = sqrt(dis); t0 = max(t0, (-qb - dis) / qa); t1 = min(t1, (-qb + dis) / qa); } else if (qc > 0) continue;
+        if (t1 <= t0) continue; float least = max(R0 * (_Lean.x > 0.5 ? 0.12 : 0.045), (t0 + t1) * 0.0012); int steps = clamp((int)ceil((t1 - t0) / least), 1, min(_Lean.x > 0.5 ? 16 : 48, max((BELLMOST - spent) / 6, 1))); spent += steps; if (spent > BELLMOST * 2) break;   // never without a limit: a thin bell seen end on, with hundreds of pieces after a few dropped stages, asked for thousands and the graphics driver gave up (2026-12-26)
+        float st = (t1 - t0) / steps, tc = qa > 1e-6 ? clamp(-qb / qa, t0, t1) : t0, near1 = R0 * 0.2, u0 = -log((tc - t0) / near1 + sqrt((tc - t0) * (tc - t0) / (near1 * near1) + 1)), u1 = log((t1 - tc) / near1 + sqrt((t1 - tc) * (t1 - tc) / (near1 * near1) + 1)), du = (u1 - u0) / steps; bool dense1 = qa > 0.01;   /* samples lie close together where the ray passes the axis and wider apart outside: evenly spread, the narrow core fell between them and had teeth */ float fan = lerp(1, 0.35 + 0.65 * smoothstep(0, 0.55, sqrt(qa)), inside);   // fan: the streaks all run to one point far down the tail, where they would end in a hard star
+        [loop] for (int k = 0; k < steps; k++)
+        {
+            float t = t0 + st * (k + jit); [flatten] if (dense1) { float uk = u0 + du * (k + jit), ex = exp(uk); t = tc + near1 * 0.5 * (ex - 1 / ex); st = near1 * 0.5 * (ex + 1 / ex) * du; } float3 p = _Cam.xyz + d * t; float f0 = max(dot(p - A.xyz, n0), 0), f1 = max(dot(B.xyz - p, n1), 0), s = f0 / max(f0 + f1, 1e-3), r = lerp(A.w, B.w, s); float3 o = p - A.xyz - u * s, ax = normalize(lerp(n0, n1, s));   /* measured between the two cuts, so that it is the same on both sides of each: by the slice alone, streaks jumped where the path bends */ float l = length(o), coS = 1 - l / r, core = 1.12 - l / r; if (core <= 0) continue; uint tn = i;
+            float rough = lerp(_Mouth[mi].w, _Mouth[mi + 2].w, s), rolled = lerp(_Twin[tn + 2].x, _Twin[tn + 5].x, s), ext = lerp(ea.x, eb.x, s); float odo = lerp(_Twin[tn + 2].y, _Twin[tn + 5].y, s); float3 m = o / r * 0.27 + ax * (odo / 12000);   // the pattern belongs to the gas: across by the share of the radius, along by the way the engine had flown when it left
+            float n = lerp(_NoiseTex.SampleLevel(sampler_NoiseTex, m, 0), _NoiseTex.SampleLevel(sampler_NoiseTex, m * 0.5 + 0.31, 0), 0.5); n = 0.47 + (n - 0.47) * 1.2;
+            float3 seed3 = frac(_Twin[tn + 2].z * float3(3.7, 7.3, 11.9)) * 5; float q0 = saturate(1 - coS), hot0 = exp(-lerp(_Twin[tn + 1].w, _Twin[tn + 4].w, s) * _Bell.z / 0.5);   /* by the age of the gas right here: blended between the ends of a slice, the whole core flared up with every new piece */ float3 r1 = o / max(l, 1e-4); float tail = smoothstep(0.12, 0.55, lerp(_Twin[i + 1].w, _Twin[i + 4].w, s)) * (1 - inside); float3 mw = o / r * 0.22 + ax * (odo / 60000) + 0.17; r1 += tail * 1.3 * (float3(_NoiseTex.SampleLevel(sampler_NoiseTex, mw, 0), _NoiseTex.SampleLevel(sampler_NoiseTex, mw.yzx * 1.3, 0), _NoiseTex.SampleLevel(sampler_NoiseTex, mw.zxy * 1.3, 0)) - 0.47); { float cr = cos(rolled), sr = sin(rolled); r1 = r1 * cr - cross(ax, r1) * sr + ax * (dot(ax, r1) * (1 - cr)); r1 += seed3; }
+            float lean = _NoiseTex.SampleLevel(sampler_NoiseTex, r1 * 0.10 + seed3 * 0.37, 0); q0 *= 1 + 0.55 * saturate(lean - 0.36) + 0.22 * (n - 0.45); float ray1 = _NoiseTex.SampleLevel(sampler_NoiseTex, r1 * 0.42 + 0.13, 0), ray2 = _NoiseTex.SampleLevel(sampler_NoiseTex, r1 * 1.05 + float3(0.27, 0.05, 0.63), 0), ray = lerp(saturate((ray1 * 0.6 + ray2 * 0.4 - 0.36) * 4.2), 0.25 + 0.5 * smoothstep(0.15, 0.95, ray1 * 0.75 + ray2 * 0.25), inside);
+            // from inside every line of sight goes through all of it: what is even adds up to a grey veil over the sky, so there mostly the streaks stay, and those soft: hard ones looked like searchlights
+            // the core: dense gas starts at the nozzle and opens backwards as a cone until it is as wide as before; ahead of the engine there is none, only the thin shell (EUCASS 2023-490, fig. 12)
+            float back = lerp(_Mouth[mi].x, _Mouth[mi + 2].x, s), behind = smoothstep(-0.015, 0.045, back / r), Rc = clamp(0.15 * r + 0.75 * back, 0.15 * r, r), qc = q0 * r / Rc, packed = behind * min(r / Rc, 4);
+            float ragged = saturate((0.72 - ray1 * 0.75 - n * 0.25) * 2);   // at an open end each streak stops at another place
+            float even = 1 - 0.55 * inside; float skin = saturate(core * 4) * exp(-pow((q0 - 0.80) / 0.15, 2)), body = saturate(core * 3) * (0.06 * even + 1.15 * ray * saturate(q0 * 3) * exp(-q0 * 1.5)) * lerp(0.12, 1, behind), jet0 = lerp(_Mouth[mi].y, _Mouth[mi + 2].y, s) * packed * (exp(-pow(qc / 0.11, 2)) * (1.5 + 1.2 * n) * even + exp(-pow(qc / 0.30, 2)) * (0.35 * even + 1.1 * ray) + hot0 * (7 * exp(-pow(qc / 0.16, 2)) * even + 2.2 * ray * ray * exp(-qc * 3.5))); float dense = lerp(0.6, 1.4, saturate((lean - 0.30) * 3.2));
+            float e = skin * ((0.18 + 0.15 * n) * even + 2 * ray2 * ray1) * lerp(0.35, 1.75, saturate((lean - 0.30) * 3.2)) + body * dense + jet0; float wisp = smoothstep(0.45, 0.68, ray1 * 0.6 + ray2 * 0.4); e *= lerp(1, 0.05 + 4.5 * wisp * (0.4 + 1.2 * n), tail); e *= ext * fan * smoothstep(ragged * 0.7, ragged * 0.7 + 0.3, lerp(_Twin[i].w, _Twin[i + 3].w, s)) * lerp(1, 1.2 * smoothstep(0.1, 1, t / 900), inside);   // and a clear pocket round the camera: gas next to the lens is no shape, only fog
+            if (e <= 0) continue; float3 alb = lerp(_Nodes[i + 2].rgb, _Nodes[i + 5].rgb, s); alb = lerp(alb, float3(0.93, 0.97, 1), saturate(jet0 * 0.35)); alb = lerp(alb, float3(1, 0.95, 0.86), saturate(hot0 * behind * exp(-qc * qc * 12)) * even); alb = lerp(alb, float3(0.90, 0.92, 0.95), inside * 0.8);
+            // light: as in Trace for smoke without any depth
+            float sun = 0.85 * (ph + 0.5 * lerp(1, ph, 0.35)) + 0.10, to = saturate(cs); float3 sun3 = (0.95 + 0.45 * to * to) * alb * alb; to *= to * to; sun += 2.2 * to * to; float3 up = normalize(p - _Planet.xyz); float3 lm = (_SunCol.rgb * (sun + sun3) * lerp(_NodeL[i / 3].rgb, _NodeL[i / 3 + 1].rgb, s) + lerp(_GndCol.rgb, _SkyCol.rgb, 0.55 + 0.45 * dot(o, up) / r)) * alb; lm /= 1 + max(dot(lm, 0.3333) - 0.75, 0) * 0.7;
+            // an eye next to a sunlit hull would hardly see it, but a player can ask to: brighter from close by, never from afar
+            float gain = max(_Open.z, 1), far1 = smoothstep(4000, 30000, t); lm *= lerp(min(gain * _Bell.x, 9 + 1.6 * (_Bell.x - 1)), gain, far1); [branch] if (_Flare.w > 0.001) { float3 v2 = p - _Flare.xyz; lm += gain * _Flare.w * float3(2.6, 0.95, 0.22) * exp(-dot(v2, v2) / (900.0 * 900.0)); } float x = 1 - exp(-e * st), seen = t > smoke ? tr : 1; sum3 += seen * x * lm; thick += e * st; away += x * t; all += x;
+        }
+    }
+    float3 flash = 0; if (_Flare.w > 0.001) { float3 C = _Flare.xyz - _Cam.xyz; float tc = dot(C, d); if (tc > 0 && tc < end) { float off1 = length(C - d * tc), px = tc * 0.0011; flash += float3(1, 0.42, 0.10) * _Flare.w * max(_Open.z, 1) * 0.02 * (exp(-pow(off1 / (60 + px), 2)) * 2 + exp(-off1 / 260) * 0.35); } }
+    { float lum = dot(flash, 0.3333); flash /= 1 + lum * 0.6; } if (dot(flash, 1) > 1e-5) { col += flash * (smoke < 1e8 ? tr : 1); if (all <= 0) { if (first < 0) first = 1; return; } }
+    if (all <= 0) return;
+    sum3 /= 1 + dot(sum3, 0.3333) * 0.2 * (_Bell.x - 1);   // the extra light is for faint gas, not for the core
+    if (inside > 0)   // a faint mist whatever the size of the engine; ice crystals that stream past make it shimmer
+    {
+        float3 v = d * 2.2; float w = _Noise.w * 0.05; float sh = _NoiseTex.SampleLevel(sampler_NoiseTex, v + w, 0) * 0.6 + _NoiseTex.SampleLevel(sampler_NoiseTex, v.zxy * 2.7 - w * 1.7, 0) * 0.4; float shine1 = dot(sum3, 0.3333); sum3 *= lerp(1, (0.55 + 0.95 * sh) / (1 + shine1 / MIST), inside);
+    } col = col * exp(-thick) + sum3; tr *= exp(-thick); farS += away; farW += all; if (first < 0) first = away / all;
+}
+RWStructuredBuffer<uint> _Cost;   // for the choice between the two ways: looks at pieces and steps of the whole picture / 16, and of the dearest dot
+static uint spent1 = 0;   // looks at pieces and steps of this thread so far
 void Trace(uint2 id, float2 uv, float jit, out float4 pic, out float dist)   // one ray
 {
     pic = float4(0, 0, 0, 1); dist = 1e9; uint2 tiles = ((uint2)_Img.xy + 15) / 16; uint at = (id.y / 16 * tiles.x + id.x / 16) * TILE, count = _Tiles[at];
@@ -501,58 +572,82 @@ void Trace(uint2 id, float2 uv, float jit, out float4 pic, out float dist)   // 
         }
     }
     // which pieces this very ray goes through, and from where to where. Looking along a trail puts hundreds of pieces in one tile, but only few of them on a ray at one depth
-    uint mine[LIST], act[ACT], hits = 0, acts = 0; float2 span[LIST]; float farthest = 0, until = -1, tIn = 1e9; bool fineOnes = false;   /* fineOnes: something else than a bell is on this ray; */ /* tIn: where the ray enters a bell */ bool every = false;
+    uint mine[LIST], act[ACT], hits = 0, acts = 0; float2 span[LIST]; float farthest = 0, until = -1, tIn = 1e9; bool fineOnes = false;   /* fineOnes: something else than a bell is on this ray; */ /* tIn: where the ray enters a bell */ bool every = false; uint met = 0; bool bells = false;   // bells: drawn after everything else, by BellNear
     [loop] for (uint q0 = 1; q0 <= count; q0++)
     {
-        uint i = _Tiles[at + q0] * 3; float2 sp = Span(i, d); if (sp.y <= 0 || sp.x > end) continue; farthest = max(farthest, sp.y); if (_Mouth[i / 3 * 2].w < -1.9) tIn = min(tIn, sp.x); else fineOnes = true;
+        uint i = _Tiles[at + q0] * 3; float2 sp = Span(i, d); if (sp.y <= 0 || sp.x > end) continue; if (_Open.w > 0.5 && _Mouth[i / 3 * 2].w < -1.9) { bells = true; continue; } farthest = max(farthest, sp.y); if (_Mouth[i / 3 * 2].w < -1.9) tIn = min(tIn, sp.x); else fineOnes = true; met++;
         if (hits >= LIST) { every = true; continue; } mine[hits] = i; span[hits] = sp; hits++;
     }
-    if (!every) count = hits;
-    if (!box && !two && count == 0 && behind == 0 && wet == 0) { if (dot(coma, 1) > 1e-4) pic = float4(coma, 1); return; }
+    // A ray straight down a trail goes through hundreds of pieces. They are fetched in batches: the list holds all of them up to "wall". Before, such a ray went through the whole tile again at almost every step, and a handful of rays took 100 ms a frame (measured 2026-12-25)
+    uint tiled = count; count = every ? count : hits; float wall = every ? -1 : 1e9, batch = every ? farthest * LIST * 0.8 / met : 0;
+    float limit = _Img.z * (met > ENOUGH ? EARLY : 1);   // the graphics card waits for its slowest ray: a dozen rays of 300 steps with 20 pieces at each took 60 ms, all the others together 15 (measured 2026-12-25)
+    if (!box && !two && count == 0 && behind == 0 && wet == 0 && !(bells = bells || _Flare.w > 0.001)) { if (dot(coma, 1) > 1e-4) pic = float4(coma, 1); return; }
     float pix = length(_RayX.xyz) / _Img.x / len, inBox = 0, mid1 = length(size * 0.5 - _Cam.xyz), tie1 = min(_N.w * 0.9, max(2.2, _N.w * 0.5)), mid2 = length(_B2.xyz + size2 * 0.5 - _Cam.xyz), tie2 = min(max(_B2.w, 0.01) * 0.9, max(2.2, _B2.w * 0.5)); { float need = min(mid1 * _Test.z, _N.w * 1.9); if (tie1 < need) tie1 *= exp2(ceil(log2(need / tie1))); need = min(mid2 * _Test.z, _B2.w * 1.9); if (tie2 < need) tie2 *= exp2(ceil(log2(need / tie2))); } tie1 *= _Qual.x; tie2 *= _Qual.x; int k = 0;
     float wetTo = -1, wetS = 0, wetO = 0; float3 wetM = 0; float wetStep = 0; float3 face = 0; float faceAt = 0; float farS = 0, farW = 0; bool fine = false; float t = from, tr = 1, near = 0, first = -1, cs = dot(d, _Sun.xyz), ph = lerp(HG(cs, 0.55), HG(cs, -0.2), 0.45); float3 col = 0, halo = 0; bool was = false; float3 boxLight = _NodeL[(uint)_Grid.z].rgb; float overcast = saturate(1 - _NodeL[(uint)_Grid.z].a);   // clouds that hide the sun pass its light on from every side
     [loop] for (k = 0; k < (int)_Img.z + 500; k++)   // past the normal limit the steps lengthen, so a ray always reaches the smoke at the back
     {
-        if (t > end || tr < 0.012 || !every && !box && !two && behind == 0 && wet == 0 && t > farthest) break; float3 p = _Cam.xyz + d * t; if (_PrevMix.z > 0) p -= Nudge(p); float foot0 = max(t * pix * _Test.x, inBox * _Test.y), hurry = 0, rush = 0, qs = _Qual.x; foot = foot0; float grow = exp2(max(k - _Img.z, 0) / 50), ent = 1e9; bool in1 = box && t >= g0 && t <= g1, in2 = two && t >= h0 && t <= h1; if (box && t < g0) ent = g0 - t; if (two && t < h0) ent = min(ent, h0 - t); float mid = in1 ? mid1 : mid2, tie = (in1 ? tie1 : tie2) * (fine ? 0.5 : 1); bool tied = _Test.w > 0.5 && (in1 || in2) && grow <= 1;
-        float shell = 0, lid = 0, rolled = 0, emb = 0; float2 curl = 0; float lvS = 0, coS = 0, room = 1e9; float3 slip = 0; float ember = 0; float3 nu = 0; bool bent = false; float next = 1e9, small = 1e9, skip = 1e9, best = 0, R = 1, ext = 0, glow = 0, shine = 0, st = 1e9, ws = 0; float chain = 0, rough = 0; float3 sunIn = 1, lit = 0; float3 alb = 0, off = 0, ax = 0;
+        if (t > end || tr < 0.012 || !box && !two && behind == 0 && wet == 0 && t > farthest) break; float3 p = _Cam.xyz + d * t; if (_PrevMix.z > 0) p -= Nudge(p); float foot0 = max(t * pix * _Test.x, inBox * _Test.y), hurry = 0, rush = 0, qs = _Qual.x; foot = foot0; float ent = 1e9; bool in1 = box && t >= g0 && t <= g1, in2 = two && t >= h0 && t <= h1; float grow = in1 || in2 ? exp2(max(k - _Img.z, 0) / 50) : exp2(max(k - limit, 0) / LATE); if (box && t < g0) ent = g0 - t; if (two && t < h0) ent = min(ent, h0 - t); float mid = in1 ? mid1 : mid2, tie = (in1 ? tie1 : tie2) * (fine ? 0.5 : 1); bool tied = _Test.w > 0.5 && (in1 || in2) && grow <= 1;
+        float4 lab = 0; float labBest = 0; float3 across = 0, labAx = 0, labOff = 0; float shell = 0, lid = 0, rolled = 0, emb = 0; float2 curl = 0; float loose = 0; billows = 0; float ahead = 0 /* detail of the width it will have: Trail.Ahead */, lvS = 0, coS = 0, room = 1e9; float3 slip = 0; float ember = 0; float3 nu = 0; bool bent = false; float next = 1e9, small = 1e9, skip = 1e9, best = 0, R = 1, ext = 0, glow = 0, shine = 0, st = 1e9, ws = 0; float chain = 0, rough = 0, wall1 = 0; float3 sunIn = 1, lit = 0; float3 alb = 0, off = 0, ax = 0;
         if (count > 0 && t >= until)   // the few pieces that matter for the next stretch of the ray
         {
-            float reach = !every && count <= 14 ? 1e9 : t + 25 + t * 0.12; until = reach; acts = 0;
-            [loop] for (uint q1 = 1; q1 <= count; q1++)
+            if (t >= wall)
             {
-                uint i; float2 sp; if (every) { i = _Tiles[at + q1] * 3; sp = Span(i, d); } else { i = mine[q1 - 1]; sp = span[q1 - 1]; }
+                bool full = true; [loop] for (uint go1 = 0; go1 < 12 && full; go1++)
+                {
+                    wall = t + batch; hits = 0; full = false;
+                    [loop] for (uint q2 = 1; q2 <= tiled && !full; q2++) { uint i2 = _Tiles[at + q2] * 3; float2 s2 = Span(i2, d); if (_Open.w > 0.5 && _Mouth[i2 / 3 * 2].w < -1.9) continue; if (s2.y < t || s2.x > end || s2.x > wall) continue; if (hits >= LIST) full = true; else { mine[hits] = i2; span[hits] = s2; hits++; } }
+                    if (full) batch *= 0.55;
+                }
+                batch *= 1.4;
+            }
+            float reach = !every && hits <= 14 ? 1e9 : min(t + 25 + t * 0.12, wall); until = reach; acts = 0;
+            [loop] for (uint q1 = 0; q1 < hits; q1++)
+            {
+                uint i = mine[q1]; float2 sp = span[q1];
                 if (sp.y < t || sp.x > reach * 1.02) continue; if (acts < ACT) act[acts++] = i; else until = min(until, max(sp.x, t + 5 + t * 0.01));
             }
         }
-        if (count > 0) { skip = until - t; near = 0; }
+        spent1 += acts + 4; if (count > 0) { skip = until - t; near = 0; }
         [loop] for (uint q = 0; q < acts; q++)
         {
-            uint i = act[q]; float4 A = _Nodes[i], B = _Nodes[i + 3]; float3 u = B.xyz - A.xyz; float s = dot(p - A.xyz, u) / max(dot(u, u), 1e-6), r = lerp(A.w, B.w, saturate(s)); [branch] if (_Mouth[i / 3 * 2].w < -1.9) { float past0 = max(-s, s - 1) * length(u); if (past0 > r * 0.22) { float clear0 = length(p - A.xyz - u * saturate(s)) - r * 1.12; if (clear0 < 0) next = min(next, max(past0 - r * 0.2, max(r * 0.12, 0.05 * max(t - tIn, 0)))); else next = min(next, max(clear0, r * 0.12)); skip = min(skip, max(clear0, r * 0.08)); if (!bent) { bent = true; near = fineOnes ? min(r, 60 + t * 0.001) : r * 0.8; } continue; } }   /* only the slice of a bell that holds this point needs working out */ s = saturate(s); float3 o = p - A.xyz - u * s; 
+            uint i = act[q]; float4 A = _Nodes[i], B = _Nodes[i + 3], ea = _Nodes[i + 1]; float3 u = B.xyz - A.xyz; float s = dot(p - A.xyz, u) / max(dot(u, u), 1e-6), r = lerp(A.w, B.w, saturate(s));
+            [branch] if (ea.w < 1.5) { float l0 = length(p - A.xyz - u * saturate(s)); if (l0 >= r * 1.12) { if (l0 - r * 1.12 < skip) { skip = l0 - r * 1.12; near = r; nu = u; bent = false; wall1 = ea.x; } next = min(next, l0 - r * 1.12 + r * 0.12); continue; } }   // a plain piece out of reach (Core marks bells and re-entry ribbons with 2): three reads instead of nine, and most of the pieces looked at are out of reach
+            [branch] if (_Mouth[i / 3 * 2].w < -1.9) { float past0 = max(-s, s - 1) * length(u); if (past0 > r * 0.22) { float clear0 = length(p - A.xyz - u * saturate(s)) - r * 1.12; if (clear0 < 0) next = min(next, max(past0 - r * 0.2, max(r * 0.12, 0.05 * max(t - tIn, 0)))); else next = min(next, max(clear0, r * 0.12)); skip = min(skip, max(clear0, r * 0.08)); if (!bent) { bent = true; near = fineOnes ? min(r, 60 + t * 0.001) : r * 0.8; } continue; } }   /* only the slice of a bell that holds this point needs working out */ s = saturate(s); float3 o = p - A.xyz - u * s; 
 uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 0; if (twc.w <= 0.5) carry = -lerp(_Twin[tn + 1].xyz, _Twin[tn + 4].xyz, s); else   // re-entry ribbon: two tubes that roll against each other, thin between them; a corkscrew if the air left a wingtip
             {
                 float4 tw = lerp(_Twin[tn], _Twin[tn + 3], s), twb = lerp(_Twin[tn + 1], _Twin[tn + 4], s); float apart = length(tw.xyz); float3 un = normalize(u + 1e-5), ta = apart > 1e-3 ? tw.xyz / apart : normalize(cross(un, float3(0.31, 0.92, 0.23))); ta = normalize(ta - un * dot(ta, un) + 1e-5); float side = apart > 1e-3 && dot(o, ta) < 0 ? -1 : 1; r *= twb.w;
                 o -= ta * (side * apart); float ph = twc.x * side; o -= (ta * cos(ph) + cross(un, ta) * sin(ph)) * (twc.y * r); float ro = side * tw.w, cs1 = cos(ro), sn = sin(ro); carry = o * (cs1 - 1) + cross(un, o) * sn + un * (dot(un, o) * (1 - cs1)) + ta * (apart > 1e-3 ? side * 3.1 * r : 0) - twb.xyz;
             }
             float l = length(o);
-            if (l - r * 1.12 < skip) { skip = l - r * 1.12; near = r; nu = u; bent = _Mouth[i / 3 * 2].w < 0; if (bent) near = _Mouth[i / 3 * 2].w < -1.9 && !fineOnes ? r * 0.8 : min(near, 60 + t * 0.001); } /* the least step is a share of this: inside a bell of kilometres it went right over the thin spiral */ float core = 1.12 - l / r; uint mi = i / 3 * 2; if (_Mouth[mi + 1].w > 0 && core > 0) { float3 o1 = p - _Mouth[mi].xyz; float z1 = dot(o1, _Mouth[mi + 1].xyz); if (z1 < 0) { core -= 1.3 * (1 - smoothstep(2, 3.4, length(o1 - _Mouth[mi + 1].xyz * z1) / _Mouth[mi + 1].w)); if (core <= 0) { next = min(next, max(-z1, 0.03)); continue; } } }   /* only round the engine itself: exhaust that comes back up from the ground beside it is real */   /* a round piece reached back over the engine */ bool slice = _Mouth[mi].w < -1.9; if (core <= 0) { next = min(next, slice ? max(l - r * 1.12, r * 0.12) + 0.05 * max(t - tIn, 0) : l - r * 1.12 + r * 0.12); continue; } if (!slice) small = min(small, r * (0.17 + 0.5 * saturate(0.35 - core)));   /* slices of one bell are no obstacles to each other: creeping up to every one of them took 435 ms a frame from inside */ float4 ea = _Nodes[i + 1], eb = _Nodes[i + 4]; float x = lerp(ea.x, eb.x, s), v = core * (x + lerp(_Nodes[i + 2].w, _Nodes[i + 5].w, s) + 1e-6);
-            float w3 = v * v; if (_Mouth[mi].w < -1.9) { float along1 = dot(p - A.xyz, u) / max(dot(u, u), 1e-6); float past = max(max(-along1, along1 - 1), 0) * length(u) / r, k1 = exp(-past * past * 60); lid = max(lid, k1); w3 *= max(k1 * k1 * k1, 1e-5); rolled += w3 * twc.x; }   /* a bell is cut into slices: only the slice this point lies in counts. With the round ends of its neighbours mixed in, the jet was a row of beads */ if (twc.w <= 0.5 && twc.y > 0.01) { float pr = twc.x + 2.6 * saturate(1 - l / r); curl += w3 * twc.y * float2(cos(pr), sin(pr)); }   /* deeper in, an eddy lags behind its crest: so it leans over and curls */ ws += w3; ext += w3 * x; glow += w3 * lerp(ea.y, eb.y, s); shine += w3 * lerp(_Nodes[i + 2].w, _Nodes[i + 5].w, s); alb += w3 * lerp(_Nodes[i + 2].rgb, _Nodes[i + 5].rgb, s); best = max(best, v); rush += w3 * lerp(ea.z, eb.z, s); lvS += w3 * log2(max(r, 0.25)); coS += w3 * (1 - l / r); slip += w3 * carry; ember += _Mouth[mi].w < -1.9 ? 0 : w3 * twc.z; if (_Mouth[mi].w < -1.9) emb = twc.z; off += w3 * o / r; ax += w3 * u / max(length(u), 1e-5); rough += w3 * lerp(_Mouth[mi].w, _Mouth[mi + 2].w, s); chain += ea.w > 0.55 && ea.w < 0.65 ? 0 : w3; lit += w3 * lerp(_NodeL[i / 3].rgb, _NodeL[i / 3 + 1].rgb, s);
+            if (l - r * 1.12 < skip) { skip = l - r * 1.12; near = r; nu = u; wall1 = ea.x; bent = _Mouth[i / 3 * 2].w < 0; if (bent) near = _Mouth[i / 3 * 2].w < -1.9 && !fineOnes ? r * 0.8 : min(near, 60 + t * 0.001); } /* the least step is a share of this: inside a bell of kilometres it went right over the thin spiral */ float core = 1.12 - l / r; uint mi = i / 3 * 2; if (_Mouth[mi + 1].w > 0 && core > 0) { float3 o1 = p - _Mouth[mi].xyz; float z1 = dot(o1, _Mouth[mi + 1].xyz); if (z1 < 0) { core -= 1.3 * (1 - smoothstep(2, 3.4, length(o1 - _Mouth[mi + 1].xyz * z1) / _Mouth[mi + 1].w)); if (core <= 0) { next = min(next, max(-z1, 0.03)); continue; } } }   /* only round the engine itself: exhaust that comes back up from the ground beside it is real */   /* a round piece reached back over the engine */ bool slice = _Mouth[mi].w < -1.9; if (core <= 0) { next = min(next, slice ? max(l - r * 1.12, r * 0.12) + 0.05 * max(t - tIn, 0) : l - r * 1.12 + r * 0.12); continue; } if (!slice) small = min(small, r * (0.17 + 0.5 * saturate(0.35 - core)));   /* slices of one bell are no obstacles to each other: creeping up to every one of them took 435 ms a frame from inside */ float4 eb = _Nodes[i + 4]; float x = lerp(ea.x, eb.x, s), v = core * (x + lerp(_Nodes[i + 2].w, _Nodes[i + 5].w, s) + 1e-6);
+            float w3 = v * v; if (_Mouth[mi].w < -1.9) { float along1 = dot(p - A.xyz, u) / max(dot(u, u), 1e-6); float past = max(max(-along1, along1 - 1), 0) * length(u) / r, k1 = exp(-past * past * 60); lid = max(lid, k1); w3 *= max(k1 * k1 * k1, 1e-5); rolled += w3 * twc.x; }   /* a bell is cut into slices: only the slice this point lies in counts. With the round ends of its neighbours mixed in, the jet was a row of beads */ if (twc.w <= 0.5) billows += w3 * twc.w * 2; if (twc.w <= 0.5 && twc.y > 0.01) { float pr = twc.x + 2.6 * saturate(1 - l / r); curl += w3 * twc.y * float2(cos(pr), sin(pr)); }   /* deeper in, an eddy lags behind its crest: so it leans over and curls */ if (_Loose.w > 0 && twc.w <= 0.5) loose += w3 * lerp(_Twin[tn].w, _Twin[tn + 3].w, s); ws += w3; ext += w3 * x; glow += w3 * lerp(ea.y, eb.y, s); shine += w3 * lerp(_Nodes[i + 2].w, _Nodes[i + 5].w, s); alb += w3 * lerp(_Nodes[i + 2].rgb, _Nodes[i + 5].rgb, s); best = max(best, v); rush += w3 * lerp(ea.z, eb.z, s); lvS += w3 * log2(max(r, 0.25)); coS += w3 * (1 - l / r); slip += w3 * carry; ember += _Mouth[mi].w < -1.9 || twc.w <= 0.5 ? 0 : w3 * twc.z; if (twc.w <= 0.5 && _Mouth[mi].w > -1.9) ahead += w3 * twc.z; if (_Mouth[mi].w < -1.9) emb = twc.z; off += w3 * o / r; ax += w3 * u / max(length(u), 1e-5); rough += w3 * lerp(_Mouth[mi].w, _Mouth[mi + 2].w, s); chain += ea.w > 0.55 && ea.w < 0.65 ? 0 : w3; { float wl = w3 * lerp(_Label[mi].w, _Label[mi + 2].w, s); lab.w += wl; [branch] if (wl > labBest) { labBest = wl; float far1 = clamp(dot(p - A.xyz, u) / max(dot(u, u), 1e-6), -1.5, 2.5); lab.xy = float2(lerp(_Label[mi].x, _Label[mi + 2].x, far1), lerp(_Label[mi].y, _Label[mi + 2].y, s)); across = lerp(_Label[mi + 1].xyz, _Label[mi + 3].xyz, s); labAx = u; labOff = o; } }   /* by the piece it lies in, carried straight on past its ends: averaged over all that overlap, the count changed from the middle of the plume to its edge and bent the pattern into rings like wood grain (user, 2026-12-24) */ lit += w3 * lerp(_NodeL[i / 3].rgb, _NodeL[i / 3 + 1].rgb, s);
         }
-        if (ws > 0) { curl /= ws; rolled /= ws; ext /= ws; glow /= ws; shine /= ws; alb /= ws; lvS /= ws; coS /= ws; slip /= ws; ember /= ws; rush /= ws; hurry = Rush(rush, t); qs *= 1 + 1.5 * hurry; foot = max(foot0, rush * 0.12 * hurry); { float g = NearRamp(p); shine *= shine > 0 ? g : 1; if (_Wk.x > 0) ext *= g; } R = exp2(lvS); off *= R / ws; ax /= ws; chain /= ws; lit /= ws; rough /= ws; }   // where puffs overlap everything mixes by weight: picking the strongest one drew hard patches where the lead changed
+        if (ws > 0) { curl /= ws; billows /= ws; rolled /= ws; ext /= ws; glow /= ws; shine /= ws; alb /= ws; lvS /= ws; coS /= ws; slip /= ws; ember /= ws; rush /= ws; hurry = Rush(rush, t); qs *= 1 + 1.5 * hurry; foot = max(foot0, rush * 0.12 * hurry); { float g = NearRamp(p); shine *= shine > 0 ? g : 1; if (_Wk.x > 0) ext *= g; } R = exp2(lvS); off *= R / ws; ax /= ws; chain /= ws; lit /= ws; rough /= ws; /* lab keeps its own weights */ }   // where puffs overlap everything mixes by weight: picking the strongest one drew hard patches where the lead changed
         float sum = 0, od = 0; float3 mix = 0, hot = 0, own = 0;
         if (best > 0)
         {
             float dim = 0, hid = 0;
+            float mIn = 0; float4 c5 = 0; float3 q5 = (p - _B2.xyz) / max(size2, 1e-3); if (in2 && _B2t.y > 0)   // the volume that was set aside when the next blast came counts just as much: without it the trails inside lit up at one stroke (user, 2026-12-25)
+            {
+                c5 = _Smoke2.SampleLevel(sampler_Smoke, q5, 0) * _B2t.x; mIn = smoothstep(0.03, 0.55, c5.x); hid = mIn * _B2.w * 0.9; dim = _Light2.SampleLevel(sampler_Light, q5, 0) * _B2t.x;
+                if (mIn > 0) { alb = lerp(alb, lerp(lerp(float3(0.93, 0.93, 0.93), _B2c.rgb, saturate(c5.z / max(c5.x, 1e-4))), _Earth2.rgb, saturate(c5.w / max(c5.x, 1e-4)) * 0.95), mIn); ext *= 1 - 0.85 * mIn; }
+            }
             if (in1 && _T.w > 0)   // near a blast a trail is part of its cloud: inside it has the colour of the cloud and gives way to it, around it lies in its shadow
             {
-                float3 q = p / size; float4 c4 = _Smoke.SampleLevel(sampler_Smoke, q, 0); float m = smoothstep(0.03, 0.55, c4.x); hid = m * _N.w * 0.9; dim = _Light.SampleLevel(sampler_Light, q, 0);
+                float3 q = p / size; float4 c4 = _Smoke.SampleLevel(sampler_Smoke, q, 0); float m = smoothstep(0.03, 0.55, c4.x); hid = max(hid, m * _N.w * 0.9); dim += _Light.SampleLevel(sampler_Light, q, 0);
                 if (m > 0) { alb = lerp(alb, lerp(lerp(float3(0.93, 0.93, 0.93), _Old.rgb, saturate(c4.z / max(c4.x, 1e-4))), _Earth.rgb, saturate(c4.w / max(c4.x, 1e-4)) * 0.95), m); ext *= 1 - 0.85 * m; }
             }
             // noise that grows with the smoke: two sizes, blended as the radius passes from one to the next
-            float lv = lvS + 2, fl = floor(lv), fr = lv - fl, keep = 1 / sqrt(fr * fr + (1 - fr) * (1 - fr)), z = exp2(fl); float3 m0 = p + _Noise.xyz + slip, m = Skew(p + slip) + float3(_Skew0.w, _Skew1.w, _Skew2.w); float core = coS;
+            float lv = lvS + 2 + ahead / max(ws, 1e-20), fl = floor(lv), fr = lv - fl, keep = 1 / sqrt(fr * fr + (1 - fr) * (1 - fr)), z = exp2(fl); float3 m0 = p + _Noise.xyz + slip, m = Skew(p + slip) + float3(_Skew0.w, _Skew1.w, _Skew2.w); float core = coS;
+            // The jet of a still engine: its pattern belongs to the smoke, so it streams with it. Counted by when the smoke left the nozzle, and in steps of two finer or coarser as that smoke bunches up or is drawn out: sliding one texture along squeezed it into ribs and folds (user, 2026-12-24)
+            float still1 = lab.w > 1e-9 ? saturate(lab.w / ws) : 0, fk = 0; float3 mA = m, mB = m; [branch] if (still1 > 0.01) { float k0 = floor(lab.y); fk = smoothstep(0, 1, lab.y - k0); float3 a1 = normalize(labAx + 1e-5), e1 = across - a1 * dot(across, a1); e1 = normalize(e1 + 1e-5); float3 q3 = float3(dot(labOff, e1), dot(labOff, cross(a1, e1)), 0); mA = Skew(q3 + float3(k0 * 31.7, k0 * 17.3, lab.x * exp2(-k0))); mB = Skew(q3 + float3((k0 + 1) * 31.7, (k0 + 1) * 17.3, lab.x * exp2(-k0 - 1))); }
             float n = lerp(Tex(m, z), Tex(m, z * 2), fr), fine = 0.47, crumbs = rough < -1.9 ? 0 : 1 - saturate(hurry * 2 - 0.6); [branch] if (crumbs > 0) fine = 0.47 + (lerp(Tex(m.zxy, z * 0.25), Tex(m.zxy, z * 0.5), fr) - 0.47) * keep * crumbs; n = 0.47 + (n - 0.47) * keep; n = n * 0.72 + fine * 0.28;
-            float row = 0; [branch] if (dot(curl, curl) > 1e-4) { float j = (Tex(m0 * 0.5 + 11, z * 2) - 0.47) * 9; row = (curl.x * cos(j) - curl.y * sin(j)) * saturate(1.25 - core * 1.5); }   /* the noise breaks the rings into arcs, or the plume looks like a screw */
-            shell = saturate(-rough); float s = saturate(core * 1.55 + (n - 0.5) * 1.7 * max(rough, 0) + row * 0.42); s *= s * (3 - 2 * s);
-            if (shell > 0) { float e0 = saturate(core * 6) * (0.10 + 1.15 * exp(-core * 6)) + 0.30 * exp(-pow((1 - core) * 4, 2)); float solid = saturate(core * 1.5); e0 = lerp(0.55 * solid * solid * (3 - 2 * solid), e0, saturate(-rough - 1)); /* right behind the engine it is still full, it hollows out as it opens; as shells from the start its nose was a row of domes */ s = lerp(s, e0 * (0.35 + 1.3 * n), shell);
+            [branch] if (loose > 0.01 * ws) { float3 v = (p - _Loose.xyz) * _Loose.w; float fast1 = length(v); float3 ray = v / max(fast1, 1e-3) * 14 + fast1 * 0.10; n = lerp(n, 0.47 + (TexL(v + 5.3, 11) * 0.28 + TexL(ray + 13.7, 3.4) * 0.40 + TexL(ray.zxy + 31.1, 1.3) * 0.32 - 0.47) * 1.1, saturate(loose / ws)); }   /* ray: what left in the same direction stays together, so the sheet is combed into fine threads that point away from the blast */
+            [branch] if (still1 > 0.01) { float na = lerp(Tex(mA, z), Tex(mA, z * 2), fr), nb = lerp(Tex(mB, z), Tex(mB, z * 2), fr), fa1 = lerp(Tex(mA.zxy, z * 0.25), Tex(mA.zxy, z * 0.5), fr), fb1 = lerp(Tex(mB.zxy, z * 0.25), Tex(mB.zxy, z * 0.5), fr), kk = keep / sqrt(fk * fk + (1 - fk) * (1 - fk)); float n9 = 0.47 + (lerp(na, nb, fk) - 0.47) * kk; n9 = n9 * 0.72 + (0.47 + (lerp(fa1, fb1, fk) - 0.47) * kk) * 0.28; n = lerp(n, n9, still1); m = fk < 0.5 ? mA : mB; }
+            float row = 0; [branch] if (dot(curl, curl) > 1e-4) { float j = (Tex(m0 * 0.5 + 11, z * 2) - 0.47) * 16; row = (curl.x * cos(j) - curl.y * sin(j)) * saturate(1.25 - core * 1.5); }   /* the noise breaks the rings into arcs, or the plume looks like a screw */
+            float lump = 0; [branch] if (billows > 0.02) lump = Lump(m, z, fr) * BILLOWS * billows * saturate(1.5 - core * 1.6);   // the skin billows, the core stays full
+            shell = saturate(-rough); float s = saturate(core * 1.55 + (n - 0.5) * 1.7 * max(rough, 0) + row * 0.42 + lump); s *= s * (3 - 2 * s);
+            if (shell > 0) { float e0 = saturate(core * 6) * (0.10 + 1.15 * exp(-core * 6)) + 0.30 * exp(-pow((1 - core) * 4, 2)); float solid = saturate(core * 1.5); e0 = lerp(0.55 * solid * solid * (3 - 2 * solid), e0, saturate(-rough - 1)); /* right behind the engine it is still full, it hollows out as it opens; as shells from the start its nose was a row of domes */ [branch] if (rough > -1.9) { float torn = lerp(Tex(m.yzx, z * 0.5), Tex(m.yzx, z), fr) * 0.6 + lerp(Tex(m.zxy, z * 0.25), Tex(m.zxy, z * 0.5), fr) * 0.4, big = lerp(Tex(m, z), Tex(m, z * 2), fr); float rag = saturate(core * 2.2 - 1.9 * saturate(0.62 - big)); e0 = rag * (0.25 + 0.75 * exp(-core * 3)) * pow(saturate((torn - 0.27) * 2.7), 1.5) * 3.2; s = lerp(s, e0, shell); } else   /* vented and cut-off gas: a ragged, torn cloud. As an even shell it was a ball or a pipe */ s = lerp(s, e0 * (0.35 + 1.3 * n), shell);
             [branch] if (rough < -1.9)   // the bell of an engine near space, by photographs: a skin two to three times brighter than the inside, streaks that run out from the engine, a narrow bright jet down the middle about five times the body
             {
                 float3 seed3 = frac(emb * float3(3.7, 7.3, 11.9)) * 5; float q0 = saturate(1 - coS), hot0 = saturate((-rough - 2) / 0.95); float3 r1 = off / max(length(off), 1e-4); { float cr = cos(rolled), sr = sin(rolled); float3 a1 = normalize(ax + 1e-5); r1 = r1 * cr - cross(a1, r1) * sr + a1 * (dot(a1, r1) * (1 - cr)); r1 += seed3; } /* the streaks come from the engine, so they turn with the craft and wind up behind one that rolls */ float lean = _NoiseTex.SampleLevel(sampler_NoiseTex, r1 * 0.10 + seed3 * 0.37, 0), waves = n; q0 *= 1 + 0.55 * saturate(lean - 0.36) + 0.22 * (waves - 0.45); float ray1 = _NoiseTex.SampleLevel(sampler_NoiseTex, r1 * 0.42 + 0.13, 0), ray2 = _NoiseTex.SampleLevel(sampler_NoiseTex, r1 * 1.05 + float3(0.27, 0.05, 0.63), 0), ray = saturate((ray1 * 0.6 + ray2 * 0.4 - 0.36) * 4.2);
@@ -567,8 +662,8 @@ uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 
             }
             if (s > 0.004)
             {
-                float deep = 0; [branch] if (rough > -1.9) deep = Deep(off, R, ax, m, z, fr) * (1 - 0.35 * row);   /* a bell near space is far too thin to shade itself */
-                float e = ext * s; sum += e; od += e * (ext * deep + dim); mix += e * alb; if (glow >= 0) { float booster = saturate(-shine * 1e6), white = saturate((glow - 0.6) / 1.0) * booster; hot += e * glow * (1 + 1.4 * white) * lerp(float3(1, 0.42, 0.13), float3(1, 0.74, 0.40), white) * lerp(1, 0.3 + 1.3 * saturate(core * 1.6 + n - 0.5), booster * (1 - saturate(glow / 1.5))); /* white-hot, then orange; the edges, which meet the air, turn to smoke first */ } else { float f = saturate(-glow / 9 * 1.2 - (1 - n) * 1.45 + 0.05 + 0.3 * s); hot += e * 6.5 * f * f * Fire(f, saturate(-shine)); } sunIn = lit; st = max(min((rough < -1.9 ? max(R * (coS > 0.6 ? 0.06 : 0.11), 0.05 * max(t - tIn, 0)) /* seen from inside it reaches for kilometres all round: there the steps lengthen on the way */ : R * 0.17) * qs, min(small * qs, next)), hid);   // not past a smaller puff inside or ahead
+                float deep = 0; [branch] if (rough > -1.9) { deep = Deep(off, R, ax, m, z, fr); if (still1 > 0.01 && fk > 0.02 && fk < 0.98) deep = lerp(Deep(off, R, ax, mA, z, fr), Deep(off, R, ax, mB, z, fr), fk); deep *= 1 - 0.35 * row; }   /* a bell near space is far too thin to shade itself */
+                float e = ext * s; sum += e; od += e * (ext * deep + dim); mix += e * alb; if (glow >= 0) { float booster = saturate(-shine * 1e6), white = saturate((glow - 0.6) / 1.0) * booster; hot += e * glow * (1 + 1.4 * white) * lerp(_FlameA.rgb, _FlameB.rgb, white) * lerp(1, 0.3 + 1.3 * saturate(core * 1.6 + n - 0.5), booster * (1 - saturate(glow / 1.5))); /* white-hot, then orange; the edges, which meet the air, turn to smoke first */ } else { float f = saturate(-glow / 9 * 1.2 - (1 - n) * 1.45 + 0.05 + 0.3 * s); hot += e * 6.5 * f * f * Fire(f, saturate(-shine)); } sunIn = lit; st = max(min((rough < -1.9 ? max(R * (coS > 0.6 ? 0.06 : 0.11), 0.05 * max(t - tIn, 0)) /* seen from inside it reaches for kilometres all round: there the steps lengthen on the way */ : R * 0.17) * qs, min(small * qs, next)), hid);   // not past a smaller puff inside or ahead
             }
             else st = max(min(st, min(R * 0.1 * qs, min(small * qs, next))), hid);
         }
@@ -583,16 +678,20 @@ uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 
         pale = _Seed.z; if (in1) Cloud(_Smoke, _Light, _FlowA, _FlowB, _Flow, _Seed.x, p, size, _N.w, _Noise.xyz, _Old.rgb, _Earth.rgb, _PrevMix.y, _T.zw, true, boxLight, st, inBox, sum, od, mix, hot, sunIn);
         pale = _Seed.w; if (in2) Cloud(_Smoke2, _Light2, _Flow2A, _Flow2B, _Flow2, _Seed.y, p - _B2.xyz, size2, _B2.w, _B2n.xyz, _B2c.rgb, _Earth2.rgb, _B2c.w, _B2t.xy, false, boxLight, st, inBox, sum, od, mix, hot, sunIn);
         fine = max(hot.r - hot0.r, hot.g - hot0.g) > 0.002 * (sum - sum0) + 1e-6;   // half steps through flames: they are bright, so a skipped bit of them shows
-        if (sum <= (shell > 0.5 ? 1e-11 : 1e-7)) { float go = max(min(skip, st), max(0.02 + t * 0.0006, best > 0 ? min(small, near * 0.12) : skip < 1e8 ? near * 0.12 : 0) * Along(nu, d, bent ? 1 : 12)) * grow; if (tied && best <= 0) { float s = tie * 2, o = mid + jit * tie; go = min(max(o + (floor((t - o) / s + 0.001) + 1) * s - t, 0.02), max(skip, max(0.02 + t * 0.0006, near * 0.12))); }   /* not over a thin trail ahead */ if (go > ent) go = max(ent + 0.001, 0.02); if ((in1 || in2) && inBox > 0) go = min(go, inBox * grow); if (in1 && end < 3e4) go = min(go, max((end - t) * 0.5, _N.w * 0.2)); go = min(go, max(room, 0.02 + t * 0.0006)); halo += tr * own * go; t += go; was = false; continue; }
+        // Fresh soot is opaque within a small part of its radius. Longer steps met its edge by chance: grain, and curved stripes where neighbouring rays all jumped in at the same distance (user, 2026-12-26).
+        // soot1: longest step inside, hop: longest skip beside it, both a little different for each ray; late: the step limit without its early start, or the middle of a jet seen end on was a dark hole
+        float hop = bent || shell > 0 ? 1e9 : max(3 / max(wall1, 1e-6), near * 0.12) * (0.6 + 0.8 * jit), late = exp2(max(k - _Img.z, 0) / LATE), soot1 = best > 0 && shell <= 0 ? max(1.5 / max(ext, 1e-6), R * 0.05) * (0.9 + 0.8 * jit) * max(_Qual.x / 1.5, 1) : 1e9;
+        if (sum <= (shell > 0.5 ? 1e-11 : 1e-7)) { float go = max(min(skip, st), max(0.02 + t * 0.0006, best > 0 ? min(min(small, soot1), near * 0.12) : skip < 1e8 ? near * 0.12 : 0) * Along(nu, d, bent ? 1 : 12)); if (best <= 0) go = min(go, max(skip, hop)); go *= soot1 < R * 0.3 || hop < near * 1.4 ? min(grow, late) : grow; if (tied && best <= 0) { float s = tie * 2, o = mid + jit * tie; go = min(max(o + (floor((t - o) / s + 0.001) + 1) * s - t, 0.02), max(skip, max(0.02 + t * 0.0006, near * 0.12))); }   /* not over a thin trail ahead */ if (go > ent) go = max(ent + 0.001, 0.02); if ((in1 || in2) && inBox > 0) go = min(go, inBox * grow); if (in1 && end < 3e4) go = min(go, max((end - t) * 0.5, _N.w * 0.2)); go = min(go, max(room, 0.02 + t * 0.0006)); halo += tr * own * go; t += go; was = false; continue; }
         st = max(st, min(t * _Test.z, best > 0 ? R * 0.4 : 1e9) * qs) * (best > 0 ? lerp(1, Along(ax, d, 8), saturate(chain)) * (0.7 + 0.6 * jit) : 1)   /* only a trail is drawn out along its axis; a puff is round, and the long steps through it left discs with hard edges */
-             * grow; if (tied && best <= 0) { was = true; float o = mid + jit * tie; st = max(o + (floor((t - o) / tie + 0.001) + 1) * tie - t, 0.02); } else if (!was) { was = true; st *= 0.3 + 0.7 * jit; } if (best > 0 && (in1 || in2) && inBox > 0) st = min(st, inBox * grow * (0.7 + 0.6 * jit));   /* long steps along a trail are only for the trail: an old wide one round the camera drew a disc of wrong thickness into the cloud behind */ { float ahead = best > 0 ? next : skip; st = min(st, max(ahead, 0.02 + t * 0.0006 + near * 0.06 * (0.5 + jit))); }   // never over a small flame ahead: in a big cloud some rays hit it and others jumped it, which showed as dots
+             * grow; if (tied && best <= 0) { was = true; float o = mid + jit * tie; st = max(o + (floor((t - o) / tie + 0.001) + 1) * tie - t, 0.02); } else if (!was) { was = true; st *= 0.3 + 0.7 * jit; } if (best > 0 && (in1 || in2) && inBox > 0) st = min(st, inBox * grow * (0.7 + 0.6 * jit));   /* long steps along a trail are only for the trail: an old wide one round the camera drew a disc of wrong thickness into the cloud behind */ { float ahead = best > 0 ? next : skip; st = min(st, max(ahead, 0.02 + t * 0.0006 + near * 0.06 * (0.5 + jit)) * grow); st = min(st, soot1 * min(grow, late)); }   // never over a small flame ahead: in a big cloud some rays hit it and others jumped it, which showed as dots
         if (in1 && best <= 0 && end < 3e4) st = min(st, max((end - t) * 0.5, _N.w * 0.2));   /* dust that lies flat on the ground is thinner than a step: some rays met it, the next jumped it */ if (st > ent) st = max(ent + 0.001, 0.02); st = min(st, max(room * min(qs, 1), 0.02 + t * 0.0006)); if (first < 0) first = t;
         od /= sum; mix /= sum; float sun = 0, w = 1, g = 1; for (int o3 = 0; o3 < 2; o3++) { sun += w * exp(-od * g) * lerp(1, ph, g); w *= 0.5; g *= 0.35; }
-        float white = dot(mix, 0.3333), leak = 16 * (1 - exp(-od / 16)); float3 sun3 = 0.95 * mix * mix / (1 + 0.12 * leak / max(mix * mix, 0.1)); { float to = saturate(cs); sun3 += 0.45 * to * to * mix * mix * exp(-leak * 0.06); }   // light that wandered through: strong in white smoke, lost in soot
+        float white = dot(mix, 0.3333), leak = 16 * (1 - exp(-od / 16)); float bounce = best > 0 ? smoothstep(0.45, 0.80, white) : 0; float3 sun3 = 0.95 * mix * mix / (1 + lerp(0.12, 0.05, bounce) * leak / max(mix * mix, 0.1)); sun = lerp(sun, 0.85 * sun + 0.10, bounce);   /* pale exhaust passes the light on from grain to grain: its shaded folds are mid grey, not charcoal (user, 2026-12-25). Dust, soot and live clouds as before */ { float to = saturate(cs); sun3 += 0.45 * to * to * mix * mix * exp(-leak * 0.06); }   // light that wandered through: strong in white smoke, lost in soot
         { float to = saturate(cs); to *= to * to; sun += 2.2 * to * to * exp(-leak * 1.1); }   // with the sun behind it the thin rim shines, soot too
         if (best > 0) face = off / max(R, 1e-3); else if (in1 && tr > 0.25 && t > faceAt) { float3 q = p / size, h = 3.0 / _N.xyz; face = float3(_Smoke.SampleLevel(sampler_Smoke, q - float3(h.x, 0, 0), 0).x - _Smoke.SampleLevel(sampler_Smoke, q + float3(h.x, 0, 0), 0).x, _Smoke.SampleLevel(sampler_Smoke, q - float3(0, h.y, 0), 0).x - _Smoke.SampleLevel(sampler_Smoke, q + float3(0, h.y, 0), 0).x, _Smoke.SampleLevel(sampler_Smoke, q - float3(0, 0, h.z), 0).x - _Smoke.SampleLevel(sampler_Smoke, q + float3(0, 0, h.z), 0).x); face /= max(length(face), 0.15); faceAt = t + _N.w * 6; }   // which way this lobe looks
         float3 up = normalize(p - _Planet.xyz); float sky = 0.55 + 0.45 * (best > 0 ? dot(off, up) / R : saturate(p.y / size.y * 2 - 0.4)); if (best <= 0) sky *= saturate(open / max(sum, 1e-6)) * 1.25; float3 l = _SunCol.rgb * (sun + sun3) * sunIn + (lerp(_GndCol.rgb * (1 + 1.4 * overcast), _SkyCol.rgb * (1 + 1.4 * overcast + (_SkyCol.w - 1) * (1 - 0.8 * overcast)), saturate(sky)) + max(face.x * _SkyX.rgb + face.y * _SkyY.rgb + face.z * _SkyZ.rgb, -0.6 * _SkyCol.rgb)) * (0.62 + 0.38 * exp(-od * 0.35)) * (1 + 2.0 * saturate(1 - white));   // the shaded side of dark smoke is lit by the whole sky; it is grey and bluish, not black
-        [loop] for (int j = 0; j < (int)_Grid.x; j++) { float4 ja = _Jets[j * 4], jb = _Jets[j * 4 + 1], jc = _Jets[j * 4 + 3]; float3 v = p - ja.xyz; if (jb.w >= 0) v -= jb.xyz * clamp(dot(v, jb.xyz), 0, jc.w * 0.6); float r2 = dot(v, v) / (jc.w * jc.w); l += jc.rgb / (1 + r2 * 14) * exp(-sqrt(r2) * 1.6) * (jb.w < 0 ? lerp(0.3, 1, saturate(white * 1.4)) : 1); if (jb.w < 0 && best > 0) { float a = r2 * 5.8; l += jc.rgb * 1.1 * lerp(0.5, 1, saturate(white * 1.4)) / (1 + a * 1.1) * saturate(1 - r2 / 40) * (0.6 - 0.4 * dot(face, v) / max(sqrt(dot(v, v)), 1e-3)); } }   /* a trail outside the cloud sees the whole fireball: its light falls off with the square of the distance, brighter on the side that faces it */   // soot swallows the light of the fire behind it: dark lobes in front of the flames
+        float byDay = 1 + 2.2 * dot(_SunCol.rgb, 0.3333) * saturate(dot(up, _Sun.xyz) * 4);   /* sunlight outshines a small fire: every blast turned all the old smoke around it orange for a moment (user, 2026-12-25) */
+        [loop] for (int j = 0; j < (int)_Grid.x; j++) { float4 ja = _Jets[j * 4], jb = _Jets[j * 4 + 1], jc = _Jets[j * 4 + 3]; float3 v = p - ja.xyz; if (jb.w < 0) jc.rgb /= byDay; if (jb.w >= 0) v -= jb.xyz * clamp(dot(v, jb.xyz), 0, jc.w * 0.6); float r2 = dot(v, v) / (jc.w * jc.w); l += jc.rgb / (1 + r2 * 14) * exp(-sqrt(r2) * 1.6) * (jb.w < 0 ? lerp(0.3, 1, saturate(white * 1.4)) : 1); if (jb.w < 0 && best > 0) { float a = r2 * 5.8; l += jc.rgb * 1.1 * lerp(0.5, 1, saturate(white * 1.4)) / (1 + a * 1.1) * saturate(1 - r2 / 40) * (0.6 - 0.4 * dot(face, v) / max(sqrt(dot(v, v)), 1e-3)); } }   /* a trail outside the cloud sees the whole fireball: its light falls off with the square of the distance, brighter on the side that faces it */   // soot swallows the light of the fire behind it: dark lobes in front of the flames
         if (_GlowCol.w > 0.5)   // the fire lights the whole cloud from inside; smoke in between holds it back
         {
             // the flame is a glowing column, not a point. Smoke scatters its light onwards, so it reaches deep and fades slowly; only the part of the way that lies in the cloud holds it back, whether this smoke is inside the cloud or not
@@ -607,6 +706,7 @@ uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 
     }
     if (_Qual.y > 0.5) { InterlockedAdd(_Tally[0], 1); InterlockedAdd(_Tally[2], (uint)k); if (k > (int)_Img.z) InterlockedAdd(_Tally[1], 1); }
     if (wet != 0 && onSea && tr > 0.01) { float a = Foam(_Cam.xyz + d * sea, sea * pix * 2) * 0.85; if (a > 0.002) { float3 l = (_SunCol.rgb * saturate(dot(_SeaUp.xyz, _Sun.xyz) * 0.9 + 0.1) * boxLight * 0.8 + _SkyCol.rgb) * float3(0.86, 0.90, 0.92); col += tr * a * l; farS += tr * a * sea; farW += tr * a; tr *= 1 - a; } }
+    [branch] if (bells) BellNear(at, tiled, d, end, jit, farW > 0 ? farS / farW : 1e9, first, col, tr, farS, farW);
     halo /= 1 + max(dot(halo, 0.3333) - 0.35, 0) * 0.9; col += halo + coma;   // looking along a glowing wake adds up; keep its colour
     if (tr > 0.999 && dot(col, 1) < 1e-4) return; if (tr < 0.03) tr = max(0, tr - 0.012) * 1.67;
     if (_Deck.z > 0.5)   // clouds in front: the share of the cloud deck this side of the smoke (after Raymarched Plume Trails)
@@ -626,25 +726,84 @@ uint tn = i; float4 twc = lerp(_Twin[tn + 2], _Twin[tn + 5], s); float3 carry = 
     pic = float4(col, tr); dist = farW > 0 ? farS / farW : 1e9;
 }
 // Far away one point of the picture covers several cells of the cloud. One ray picked one of them, which showed as grain that crawled when the camera turned: there four rays share the point. Far smoke covers few points, so this costs little
-[numthreads(8, 8, 1)] void March(uint3 id : SV_DispatchThreadID)
+// Only rays that meet a cloud: before, one far cloud made all rays of the picture four, those through trails and empty sky as well. If one cloud needs it the other gets it too: with one ray it had dark specks beside its smooth neighbour (user, 2026-12-25)
+bool Grainy(float3 corner, float cell, float px) { return px * length(corner + _N.xyz * cell * 0.5 - _Cam.xyz) / cell > 0.45; }
+bool Meets(float3 d, float3 corner, float cell, float px)
 {
-    if (any(id.xy >= (uint2)_Img.xy)) return; float px = length(_RayX.xyz) / _Img.x; float4 sum = 0; float2 far = 0; float cells = 0; if (_Grid.y > 0.5) cells = px * length(_N.xyz * _N.w * 0.5 - _Cam.xyz) / _N.w; if (_B2.w > 0) cells = max(cells, px * length(_B2.xyz + _N.xyz * _B2.w * 0.5 - _Cam.xyz) / _B2.w);
-    int n = cells > 0.45 ? 4 : 1; float jit = Order(id.xy);
-    [loop] for (int k = 0; k < n; k++) { float2 o = n == 1 ? 0.5 : float2(k & 1 ? 0.625 : 0.125, k == 0 ? 0.375 : k == 1 ? 0.125 : k == 2 ? 0.875 : 0.625) + float2(k == 2 ? 0.25 : k == 3 ? 0.25 : 0, 0); float4 pic; float dist; Trace(id.xy, (id.xy + o) / _Img.xy, frac(jit + k * 0.25), pic, dist); sum += pic; if (dist < 1e8) far += float2(dist, 1) * (1.0001 - pic.a); }
-    _OutPic[id.xy] = sum / n; _OutFar[id.xy] = far.y > 0 ? far.x / far.y : 1e9;
+    float3 half1 = _N.xyz * cell * 0.5, c = corner + half1 - _Cam.xyz; half1 += length(c) * px * 3;
+    float3 inv = 1 / (abs(d) < 1e-6 ? 1e-6 : d), a = (c - half1) * inv, b = (c + half1) * inv, lo = min(a, b), hi = max(a, b); return min(min(hi.x, hi.y), hi.z) > max(max(lo.x, lo.y), max(lo.z, 0));
+}
+void Dot(uint2 id, out float4 picOut, out float farOut)   // one dot of the picture of the smoke
+{
+    float4 sum = 0; float2 far = 0; float px = length(_RayX.xyz) / _Img.x; bool one = _Grid.y > 0.5, two = _B2.w > 0; int n = 1;
+    if (one && Grainy(0, _N.w, px) || two && Grainy(_B2.xyz, _B2.w, px))
+    {
+        float2 uv0 = (id + 0.5) / _Img.xy; float3 d0 = normalize(_Ray0.xyz + _RayX.xyz * uv0.x + _RayY.xyz * uv0.y); if (one && Meets(d0, 0, _N.w, px) || two && Meets(d0, _B2.xyz, _B2.w, px)) n = (int)_Lean.y;
+    }
+    float jit = Order(id);
+    // two rays first; the other two only where those differ: at edges and dark folds, not in smooth smoke or empty air
+    float4 pic0 = 0; [loop] for (int turn = 0; turn < n; turn++) { int k = turn == 1 ? 3 : max(turn - 1, 0); /* 0, 3, 1, 2: the first two lie opposite each other */ float2 o = n == 1 ? 0.5 : float2(k & 1 ? 0.625 : 0.125, k == 0 ? 0.375 : k == 1 ? 0.125 : k == 2 ? 0.875 : 0.625) + float2(k == 2 ? 0.25 : k == 3 ? 0.25 : 0, 0); float4 pic; float dist; Trace(id, (id + o) / _Img.xy, frac(jit + k * 0.25), pic, dist); sum += pic; if (turn == 0) pic0 = pic; if (turn == 1 && n > 2) { float4 q = abs(pic - pic0); if (max(max(q.r, q.g), max(q.b, q.a)) < AGREE) n = 2; } if (dist < 1e8) far += float2(dist, 1) * (1.0001 - pic.a); }
+    picOut = sum / n; farOut = far.y > 0 ? far.x / far.y : 1e9;
+}
+[numthreads(8, 8, 1)] void March(uint3 id : SV_DispatchThreadID) { if (any(id.xy >= (uint2)_Img.xy)) return; float4 p; float f; Dot(id.xy, p, f); _OutPic[id.xy] = p; _OutFar[id.xy] = f; if (spent1 > 0 && ((id.x | id.y) & 1) == 0) /* the same dots as in Seed */ { InterlockedAdd(_Cost[0], (spent1 + 2) / 4); InterlockedMax(_Cost[1], spent1); } }
+// Smoke is smooth nearly everywhere: with a crash all round the camera 68 % of the dots lie within 0.04 of what their neighbours say, and every ray there costs some 1,500 looks at pieces of trail (240 ms a frame on an RTX 3050, 110 on an RX 7900 XTX, measured 2026-12-26/27).
+// So Seed sends a ray through every second dot of every second row, and Fill sends more only where those differ or could have missed something. The rays left over are shared out evenly among the 64 threads, so none waits for another
+Texture2D<float4> _SeedPic; Texture2D<float> _SeedFar;
+#define ALIKE 0.04   // neighbours that differ by less than this speak for the dots between them
+[numthreads(8, 8, 1)] void Seed(uint3 id : SV_DispatchThreadID) { uint2 q = id.xy * 2; if (any(q >= (uint2)_Img.xy)) return; float4 p; float f; Dot(q, p, f); _OutPic[id.xy] = p; _OutFar[id.xy] = f; if (spent1 > 0) { InterlockedAdd(_Cost[0], (spent1 + 2) / 4); InterlockedMax(_Cost[1], spent1); } }
+groupshared uint todo[192], todoN, thinHere;
+float Raw(uint2 q) { return _Depth[min((uint2)((q + 0.5) / _Img.xy * _Full.xy), (uint2)_Full.xy - 1)]; }
+[numthreads(8, 8, 1)] void Fill(uint3 id : SV_DispatchThreadID, uint3 sq : SV_GroupID, uint me : SV_GroupIndex)   // one group for each square of 16 x 16 dots, the same squares as in Bin
+{
+    if (me == 0) { todoN = 0; thinHere = 0; } GroupMemoryBarrierWithGroupSync();
+    uint2 tiles = ((uint2)_Img.xy + 15) / 16; bool there = all(sq.xy < tiles); uint at = (sq.y * tiles.x + sq.x) * TILE, count = there ? _Tiles[at] : 0; float pix = length(_RayX.xyz) / _Img.x;
+    [loop] for (uint q0 = 1 + me; q0 <= count; q0 += 64) { uint i = _Tiles[at + q0] * 3; float4 A = _Nodes[i], B = _Nodes[i + 3]; if (min(A.w, B.w) < max(length(A.xyz - _Cam.xyz), length(B.xyz - _Cam.xyz)) * pix * 1.5) InterlockedOr(thinHere, 1); }   // a trail this thin fits between the dots of Seed
+    GroupMemoryBarrierWithGroupSync();
+    uint2 base = id.xy * 2, most = ((uint2)_Img.xy + 1) / 2 - 1; bool thin = thinHere != 0;
+    [branch] if (all(base < (uint2)_Img.xy))
+    {
+        float4 c[4]; float f[4], r[4]; bool edge = any(id.xy + 1 > most); [unroll] for (uint j = 0; j < 4; j++) { uint2 s = min(id.xy + uint2(j & 1, j >> 1), most); c[j] = _SeedPic[s]; f[j] = _SeedFar[s]; r[j] = Raw(s * 2); }
+        _OutPic[base] = c[0]; _OutFar[base] = f[0];
+        [unroll] for (uint o = 1; o < 4; o++)
+        {
+            uint2 q = base + uint2(o & 1, o >> 1); if (any(q >= (uint2)_Img.xy)) continue;
+            // between two dots those two decide, in the middle all four
+            uint n0 = o == 1 ? 1 : o == 2 ? 2 : 3; float4 lo = min(c[0], c[n0]), hi = max(c[0], c[n0]), mid = (c[0] + c[n0]) * 0.5; float raw = (r[0] + r[n0]) * 0.5, far = 0, fw = 0; if (o == 3) { lo = min(lo, min(c[1], c[2])); hi = max(hi, max(c[1], c[2])); mid = (mid + (c[1] + c[2]) * 0.5) * 0.5; raw = (raw + (r[1] + r[2]) * 0.5) * 0.5; }
+            [unroll] for (uint g = 0; g < 4; g++) if ((g == 0 || g == n0 || o == 3) && f[g] < 1e8) { float w = 1.0001 - c[g].a; far += f[g] * w; fw += w; }
+            float4 dif = hi - lo; float own = Raw(q); bool ask = edge || thin || max(max(dif.r, dif.g), max(dif.b, dif.a)) > ALIKE || hi.a > 0.98 /* clear air costs next to nothing, and a wisp between the dots would be lost */ || abs(own - raw) > 0.05 * max(own, raw) /* something stands in front here, or does not */;
+            if (ask) { uint slot; InterlockedAdd(todoN, 1, slot); todo[slot] = q.y << 16 | q.x; } else { _OutPic[q] = mid; _OutFar[q] = fw > 0 ? far / fw : 1e9; }
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint left = todoN; [loop] for (uint k = me; k < left; k += 64) { uint2 q = uint2(todo[k] & 0xffff, todo[k] >> 16); float4 p; float d; Dot(q, p, d); _OutPic[q] = p; _OutFar[q] = d; }
 }
 float Erf(float x) { float a = abs(x), t = 1 / (1 + 0.47047 * a); return sign(x) * (1 - t * (0.3480242 + t * (-0.0958798 + t * 0.7478556)) * exp(-a * a)); }
-[numthreads(8, 8, 1)] void SunMap(uint3 id : SV_DispatchThreadID)   // the trails seen from the sun, a quarter of the rows each frame
+// Which pieces can reach a square of 8 x 8 dots, one bit for each: the 64 threads of the square share the search, then every dot adds up only those, in the old order. Before, all million dots read all pieces, so the map grew dearer with every longer trail
+#define PIECES 8192   // Budget.MostPieces
+groupshared uint near1[PIECES / 32];
+[numthreads(8, 8, 1)] void SunMap(uint3 id : SV_DispatchThreadID, uint3 sq : SV_GroupID, uint me : SV_GroupIndex)   // the trails seen from the sun, an eighth of the rows each frame
 {
-    uint2 px = uint2(id.x, id.y + (uint)_MapA.w); float2 at = ((px + 0.5) / 1024 * 2 - 1) * _MapC.w; float sum = 0, high = 0;
-    [loop] for (uint i = 0; i < (uint)_Grid.z; i++)
+    uint2 px = uint2(id.x, id.y + (uint)_MapA.w); float2 at = ((px + 0.5) / 1024 * 2 - 1) * _MapC.w; float sum = 0, high = 0; uint all = min((uint)_Grid.z, PIECES), words = (all + 31) / 32;
+    [loop] for (uint clean = me; clean < words; clean += 64) near1[clean] = 0;
+    GroupMemoryBarrierWithGroupSync();
+    { float2 mid = ((sq.xy * 8 + float2(4, 4 + _MapA.w)) / 1024 * 2 - 1) * _MapC.w; float dot1 = _MapC.w / 512;   // width of a dot
+    [loop] for (uint j = me; j < all; j += 64)
     {
+        float4 e = _Nodes[j * 3 + 1]; if (e.w < 0.8) continue; float4 A = _Nodes[j * 3], B = _Nodes[j * 3 + 3]; float x2 = _Nodes[j * 3 + 4].x; if (max(e.x * A.w, x2 * B.w) < 0.004) continue;
+        float3 a = A.xyz - _MapC.xyz, b = B.xyz - _MapC.xyz; float2 a2 = float2(dot(a, _MapA.xyz), dot(a, _MapB.xyz)), b2 = float2(dot(b, _MapA.xyz), dot(b, _MapB.xyz)), u = b2 - a2, w = mid - a2; float L = max(length(u), 0.01), t = dot(w, u) / L;
+        float reach = 3 * (0.53 * max(A.w, B.w) + dot1 * 0.75) + dot1 * 5.2; if (length(w - u * (t / L)) > reach || t < -reach || t > L + reach) continue;   // 5.2: from the middle of the square to its corner dot, and a little
+        InterlockedOr(near1[j / 32], 1u << (j & 31));
+    } }
+    GroupMemoryBarrierWithGroupSync();
+    [loop] for (uint word = 0; word < words; word++) { uint bits = near1[word]; [loop] while (bits != 0)
+    {
+        uint i = word * 32 + firstbitlow(bits); bits &= bits - 1;
         float4 e = _Nodes[i * 3 + 1]; if (e.w < 0.8) continue; float4 A = _Nodes[i * 3], B = _Nodes[i * 3 + 3]; float x2 = _Nodes[i * 3 + 4].x; if (max(e.x * A.w, x2 * B.w) < 0.004) continue;
         float3 a = A.xyz - _MapC.xyz, b = B.xyz - _MapC.xyz; float2 a2 = float2(dot(a, _MapA.xyz), dot(a, _MapB.xyz)), b2 = float2(dot(b, _MapA.xyz), dot(b, _MapB.xyz)), u = b2 - a2, w = at - a2; float L = max(length(u), 0.01), t = dot(w, u) / L, s = saturate(t / L);
         float R = lerp(A.w, B.w, s), S = 0.53 * R + _MapC.w / 1024 * 1.5, off = length(w - u * (t / L)); if (off > 3 * S || t < -3 * S || t > L + 3 * S) continue;
         // smoke smeared along the whole piece with round ends: what one piece lacks at a bend the next one adds, so no gaps and no doubled wedges
         float part = 0.5 * (Erf(t / (S * 1.4142)) - Erf((t - L) / (S * 1.4142))), od = lerp(e.x, x2, s) * 0.583 * R * R / S * exp(-off * off / (2 * S * S)) * part * length(b - a) / L; sum += od; high += od * lerp(dot(a, _Sun.xyz), dot(b, _Sun.xyz), s);
-    }
+    } }
     _OutPic[px] = float4(sum, high, 0, 0);
 }
 float Above(Texture3D<float> light, float3 p, float3 size, float cell)   // smoke of a live cloud between p and the sun
@@ -659,22 +818,36 @@ float2 SunSoft(float2 uv)   // B-spline over 16 dots, so a coarse picture still 
 float SunThrough(float2 uv, float high, float thin)   // share of the sun left behind the trails; the light is averaged, not the smoke, or thick smoke would keep a hard edge
 {
     float2 c = SunSoft(uv); float lift = c.x > 1e-4 ? c.y / c.x - high : 0, wide = 0, ws = 0; [unroll] for (int j = 0; j < 16; j++) { float a = j * 0.3927; float2 q = _SunMap.SampleLevel(sampler_SunMap, uv + float2(cos(a), sin(a)) * (j & 1 ? 60 : 125) / (2 * _MapC.w), 0).xy; wide += q.y; ws += q.x; }
+    if (c.x < 1e-5 && ws < 1e-5) return 1;   // no smoke between here and the sun, nor near that line: most of the ground
     lift = max(lift, ws > 1e-4 ? wide / ws - high : 0); float r = clamp(14 + 0.085 * lift, 14, 125), sum = 0, all = 0;
-    [unroll] for (int k = 0; k < 40; k++) { float f = sqrt((k + 0.5) / 40), a = k * 2.39996, g = exp(-f * f * 1.6); float2 q = _SunMap.SampleLevel(sampler_SunMap, uv + float2(cos(a), sin(a)) * f * r / (2 * _MapC.w), 0).xy; sum += g * exp(-0.7 * thin * q.x * q.x / (q.x + 0.3) * saturate((q.y / max(q.x, 1e-5) - high) / 20 - 0.5)); all += g; }
+    int dots = _Lean.x > 0.5 ? 12 : 40; [loop] for (int k = 0; k < dots; k++) { float f = sqrt((k + 0.5) / dots), a = k * 2.39996, g = exp(-f * f * 1.6); float2 q = _SunMap.SampleLevel(sampler_SunMap, uv + float2(cos(a), sin(a)) * f * r / (2 * _MapC.w), 0).xy; sum += g * exp(-0.7 * thin * q.x * q.x / (q.x + 0.3) * saturate((q.y / max(q.x, 1e-5) - high) / 20 - 0.5)); all += g; }
     return lerp(1, sum / all, exp(-lift / 800));   // the higher the smoke, the more light from the sun's rim and the sky fills its shadow: from far up only a faint, wide smudge is left
 }
 void Film(int k, float3 d, float seen, float mid, float dither, inout float4 back, inout float4 front)   // looked through in two halves, what lies behind the smoke of this pixel and what lies before it
 {
     float3 c = _Cam.xyz - _FilmA[k].xyz, o = float3(dot(c, _FilmB[k].xyz), dot(c, _FilmC[k].xyz), dot(c, _FilmD[k].xyz)), v = float3(dot(d, _FilmB[k].xyz), dot(d, _FilmC[k].xyz), dot(d, _FilmD[k].xyz));
-    float R = min(_FilmB[k].w, _FilmA[k].w), a = max(dot(v.xz, v.xz), 1e-6), b = dot(o.xz, v.xz), q = dot(o.xz, o.xz) - R * R, D = b * b - a * q; if (D <= 0) return; D = sqrt(D); float t0 = max((-b - D) / a, 0), t1 = min((-b + D) / a, seen), top = _FilmF[k].y + _FilmF[k].z * 7, vy = abs(v.y) < 1e-5 ? 1e-5 : v.y, ya = (_FilmF[k].x - 1 - o.y) / vy, yb = (top - o.y) / vy;
+    float Ra = min(_FilmB[k].w, _FilmA[k].w), Rg = _FilmF[k].z < 0 ? 0 : min(_FilmF[k].w, _FilmA[k].w), R = max(Ra, Rg), a = max(dot(v.xz, v.xz), 1e-6), b = dot(o.xz, v.xz), q = dot(o.xz, o.xz) - R * R, D = b * b - a * q; if (D <= 0) return; D = sqrt(D); float t0 = max((-b - D) / a, 0), t1 = min((-b + D) / a, seen), top = _FilmF[k].y + (_FilmF[k].z < 0 ? _FilmF[k].w * _FilmF[k].w / (-2 * _FilmF[k].z) * 1.5 + 0.3 : _FilmF[k].z * 7), vy = abs(v.y) < 1e-5 ? 1e-5 : v.y, ya = (_FilmF[k].x - 1 - o.y) / vy, yb = (top - o.y) / vy;
     t0 = max(t0, min(ya, yb)); t1 = min(t1, max(ya, yb)); if (t1 <= t0) return; bool land = seen <= t1 + 0.01; float was = t1; float3 lamp = float3(dot(_Glow.xyz - _FilmA[k].xyz, _FilmB[k].xyz), dot(_Glow.xyz - _FilmA[k].xyz, _FilmC[k].xyz), dot(_Glow.xyz - _FilmA[k].xyz, _FilmD[k].xyz)), base = _SunCol.rgb * 0.5 + lerp(_GndCol.rgb, _SkyCol.rgb, 0.7) * 0.85;
     [loop] for (int i = 1; i <= 20; i++)   // from the far end to the eye, close together where the ray meets the ground
     {
         float u = (i - 0.5 + 0.8 * (dither - 0.5)) / 20, e = i / 20.0; if (land) { u = u * u * u; e = e * e * e; } float t = lerp(t1, t0, u), next = lerp(t1, t0, e), len = was - next; was = next; float3 p = o + v * t; float l = length(p.xz); if (l > R) continue;
-        float2 g = _FilmMap.SampleLevel(sampler_FilmMap, float2(((p.x / _FilmA[k].w * 0.5 + 0.5) * 32 + 0.5) / 33 * 0.25 + k * 0.25, ((p.z / _FilmA[k].w * 0.5 + 0.5) * 32 + 0.5) / 33), 0); float h = max(p.y - g.x, 0), tau = max(_FilmC[k].w - max(l - _FilmD[k].w, 0) / 340, 0), deep = _FilmF[k].z * (0.35 + 1.15 * sqrt(tau)) * (1 - 0.5 * l / _FilmA[k].w); if (h > deep * 5) continue;
+        float2 g = _FilmMap.SampleLevel(sampler_FilmMap, float2(((p.x / _FilmA[k].w * 0.5 + 0.5) * 32 + 0.5) / 33 * 0.25 + k * 0.25, ((p.z / _FilmA[k].w * 0.5 + 0.5) * 32 + 0.5) / 33), 0); float h = max(p.y - g.x, 0);
+        [branch] if (_FilmF[k].z < 0)   // no air: the shock runs out through the ground, and where it passes the surface throws its dust straight up. A moment, and all of it has fallen back. Nothing blows it along
+        {
+            float pull = -_FilmF[k].z, since = _FilmC[k].w - max(l - _FilmD[k].w * 0.35, 0) / 95; if (since <= 0 || h > _FilmF[k].w * _FilmF[k].w / pull * 0.5 * 1.7) continue; float2 e2 = p.xz; float a1 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(e2.x, _FilmD[k].w * 7, e2.y) / 97, 0), a2 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(e2.y, h * 2.0, e2.x) / 31, 0), a3 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(e2.x * 0.8 + e2.y * 0.6, h * 1.2, e2.y * 0.8 - e2.x * 0.6) / 11, 0);
+            float up0 = _FilmF[k].w * pow(saturate(_FilmD[k].w * 0.6 / max(l, 1)), 0.55) * saturate((_FilmA[k].w - l) / (_FilmA[k].w * 0.5)) * (0.45 + 1.2 * saturate((a1 * 0.5 + a2 * 0.5 - 0.30) * 2.6)), high1 = up0 * since - 0.5 * pull * since * since; if (high1 <= 0.02 || h > high1 * 1.25) continue;
+            float s0 = _FilmE[k].w * g.y * 1.7 * smoothstep(0.24, 0.66, a2 * 0.55 + a3 * 0.45) * saturate(up0 / 0.5) * saturate(high1 / 0.35) * smoothstep(1.25, 0.45, h / high1) / max(high1, 0.35), x0 = exp(-s0 * len); float3 col0 = base * _FilmE[k].rgb * 1.35; if (t > mid) { back.rgb = back.rgb * x0 + col0 * (1 - x0); back.a *= x0; } else { front.rgb = front.rgb * x0 + col0 * (1 - x0); front.a *= x0; } continue;
+        }
+        float tau = max(_FilmC[k].w - max(l - _FilmD[k].w, 0) / 340, 0), deep = _FilmF[k].z * (0.35 + 1.15 * sqrt(tau)) * (1 - 0.5 * l / _FilmA[k].w); if (h > deep * 5) continue;
         float2 out1 = p.xz / max(l, 1); float2 m = p.xz - out1 * 9 * (1 - exp(-tau * 1.2)); float2 m1 = float2(m.x * 0.819 - m.y * 0.574, m.x * 0.574 + m.y * 0.819), m2 = float2(m.x * 0.292 + m.y * 0.956, m.y * 0.292 - m.x * 0.956); float wide = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m1.x, _FilmD[k].w * 7, m1.y) / 233, 0); m2 += wide * 40; float n = wide * 0.5 + _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m2.x, h * 1.5, m2.y) / 71, 0) * 0.32 + _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m1.y + wide * 25, h * 2 - tau * 1.5, m1.x) / 19, 0) * 0.18;
-        float push = pow(saturate(_FilmD[k].w * 0.7 / max(l, 1)), 0.9) * saturate((_FilmA[k].w - l) / (_FilmA[k].w * 0.45)), lip = exp(-(R - l) / (3 + 0.05 * _FilmA[k].w)) * step(_FilmB[k].w, _FilmA[k].w * 1.29);
-        float s = _FilmE[k].w * g.y * push * exp(-tau * 0.7) * saturate((R - l) / 4) * saturate((n - 0.36) * 3) * exp(-h / deep) * (0.5 + 2.6 * lip) / (0.5 + deep); float x = exp(-s * len); float3 light = base; if (_GlowCol.w > 0.5) { float f = length(lamp - p) / _Glow.w; light += _GlowCol.rgb / (1 + f * f * 22) * saturate(1.5 - f); }
+        float push = pow(saturate(_FilmD[k].w * 0.7 / max(l, 1)), 0.9) * saturate((_FilmA[k].w - l) / (_FilmA[k].w * 0.45)), lip = exp(-max(Ra - l, 0) / (3 + 0.05 * _FilmA[k].w)) * step(_FilmB[k].w, _FilmA[k].w * 1.29);
+        float since1 = max(_FilmC[k].w - max(l - _FilmD[k].w * 0.3, 0) / 1500, 0), shoved = 1 - exp(-tau * 5), tall1 = (0.30 + 1.3 * push) * (1 - exp(-since1 * 10)) * (1 + 0.6 * shoved) + 0.05; float2 m3 = p.xz - out1 * (1.5 + 5 * push) * shoved; float b2 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m3.y, h * 2, m3.x) / 31, 0), b3 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m3.x * 0.8 + m3.y * 0.6, h * 1.2, m3.y * 0.8 - m3.x * 0.6) / 11, 0);
+        float hop1 = 1.5 * exp(-since1 * 1.5) * saturate((Rg - l) / 4) * saturate((b2 * 0.55 + b3 * 0.45 - 0.33) * 3.8) * exp(-h / tall1) / (0.3 + tall1) * (0.5 + deep);
+        {   // the wind behind the air shock: it tears the loose soil off and rolls it outward, very fast at first and stopped within a second. Its front is torn, its pattern opens with it
+            float rr = _FilmD[k].w, ageS = _FilmC[k].w, Rs = rr * (0.45 + 2.7 * (1 - exp(-ageS * 5.5)) + 0.10 * ageS), q1 = l / Rs; if (q1 < 1.7) { float2 m4 = p.xz / Rs * 2.4 + _FilmB[k].xz * 3.1; float c1 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m4.x, ageS * 0.03, m4.y) * 0.11, 0), c2 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m4.y, h / rr * 0.9 - ageS * 0.10, m4.x) * 0.33 + 0.37, 0), c3 = _NoiseTex.SampleLevel(sampler_NoiseTex, float3(m4.x * 0.8 + m4.y * 0.6, h / rr * 1.6 - ageS * 0.2, m4.y * 0.8 - m4.x * 0.6) * 0.95, 0), rag = c1 * 0.4 + c2 * 0.38 + c3 * 0.22;
+            float body1 = smoothstep(1.02, 0.55, q1 + (0.45 - c1 * 0.6 - c2 * 0.4) * 2.2), tall2 = rr * (0.05 + 0.11 * saturate(q1)) * (0.6 + 0.9 * c2) * (1 - exp(-ageS * 14)); hop1 += 0.42 * exp(-ageS * 0.6) * body1 * saturate((rag - 0.34) * 4.5) * exp(-h / max(tall2, 0.1)) / max(tall2, 0.3) * (0.5 + deep) / max(push, 0.08); }
+        }
+        float s = _FilmE[k].w * g.y * push * (exp(-tau * 0.7) * saturate((Ra - l) / 4) * saturate((n - 0.36) * 3) * exp(-h / deep) * (0.5 + 2.6 * lip) + hop1) / (0.5 + deep);   /* two waves: the one through the soil makes the surface jump, a thin film that falls back at once; the one through the air follows and sweeps up the bulk. Close by the air wave is the faster one (user, 2026-12-24) */ float x = exp(-s * len); float3 light = base; if (_GlowCol.w > 0.5) { float f = length(lamp - p) / _Glow.w; light += _GlowCol.rgb / (1 + f * f * 22) * saturate(1.5 - f); }
         float3 col = light * lerp(_FilmE[k].rgb, dot(_FilmE[k].rgb, 0.3333), 0.35) * 1.5;   // dust in the air is paler than the soil it comes from
         if (t > mid) { back.rgb = back.rgb * x + col * (1 - x); back.a *= x; } else { front.rgb = front.rgb * x + col * (1 - x); front.a *= x; }
     }
@@ -785,7 +958,7 @@ float4 _SoilAt[16]; Texture2D<float4> _Skin;
     {
         float3 at = _Cam.xyz + (_Ray0.xyz + _RayX.xyz * uv.x + _RayY.xyz * uv.y) * z0; float od = 0, open = 1; if (_Grid.y > 0.5) od += Above(_Light, at, _N.xyz * _N.w, _N.w) * _T.z; if (_B2.w > 0) od += Above(_Light2, at - _B2.xyz, _N.xyz * _B2.w, _B2.w) * _B2t.x;
         if (_MapB.w > 0.5) { float3 v = at - _MapC.xyz; float2 m = float2(dot(v, _MapA.xyz), dot(v, _MapB.xyz)) / _MapC.w; float3 flat2 = v - _Sun.xyz * dot(v, _Sun.xyz); float n2 = _NoiseTex.SampleLevel(sampler_NoiseTex, flat2 / 170 + _Noise.w * 0.002, 0) * 0.6 + _NoiseTex.SampleLevel(sampler_NoiseTex, flat2.zxy / 53, 0) * 0.4; open = lerp(1, SunThrough(m * 0.5 + 0.5, dot(v, _Sun.xyz), saturate(0.25 + 1.75 * n2)), saturate((1 - max(abs(m.x), abs(m.y))) * 8)); }
-        float3 lit = _NodeL[(uint)_Grid.z].rgb; float dusty = lerp(1, exp(-_FogIn[0].x * length(at - _Cam.xyz)), _FogIn[0].y);   /* what the dust in front leaves of light and shadow on the ground */ float3 fl = Glow(at) * dusty; { float top = max(p.r, max(p.g, p.b)); p.rgb += p.rgb / (top + lerp(0.03, 0.45, lit.g)) * lerp(0.6, 0.3, lit.g) * fl / (1 + 0.6 * max(fl.r, max(fl.g, fl.b))); }   /* by day the sun outshines the flames: black paint stays black and a white hull does not burn out */ float dark = dusty * (1 - exp(-od * od / (od + 1.6) * 0.35) * open) / (1 + 9 * fl.r) * _Air.z * lit.g * (1 - smoothstep(0.95, 1.6, max(p.r, max(p.g, p.b)))); p.rgb *= lerp(1, float3(0.34, 0.38, 0.46), dark);
+        float3 lit = _NodeL[(uint)_Grid.z].rgb; float dusty = lerp(1, exp(-_FogIn[0].x * length(at - _Cam.xyz)), _FogIn[0].y);   /* what the dust in front leaves of light and shadow on the ground */ float3 fl = Glow(at) * dusty; { float top = max(p.r, max(p.g, p.b)); p.rgb += p.rgb / (top + lerp(0.03, 0.45, lit.g)) * lerp(0.6, 0.3, lit.g) * fl / (1 + 0.6 * max(fl.r, max(fl.g, fl.b))); }   /* by day the sun outshines the flames: black paint stays black and a white hull does not burn out */ float dark = dusty * (1 - exp(-od * od / (od + 1.6) * 0.35) * open) / (1 + 9 * fl.r) * _Air.z * lit.g * (1 - smoothstep(0.95, 1.6, max(p.r, max(p.g, p.b)))); p.rgb *= lerp(1, _Dim.rgb, dark);
     }
     float4 veil = float4(0, 0, 0, 1);
     if (_FilmN.x > 0) { float3 ray = _Ray0.xyz + _RayX.xyz * uv.x + _RayY.xyz * uv.y; float len = length(ray); float4 back = veil; float gi = frac(52.9829189 * frac(dot(float2(id.xy), float2(0.06711056, 0.00583715)))); for (int k3 = 0; k3 < (int)_FilmN.x; k3++) Film(k3, ray / len, z0 * len, far, gi, back, veil); p.rgb = p.rgb * back.a + back.rgb; }

@@ -12,7 +12,7 @@ namespace Billow
         static Color Col(ConfigNode n, Color was) { string v = n.GetValue("colour") ?? n.GetValue("color"); if (v == null) return was; var a = v.Split(','); float r, g, b; var c = System.Globalization.CultureInfo.InvariantCulture; var s = System.Globalization.NumberStyles.Float; return a.Length >= 3 && float.TryParse(a[0], s, c, out r) && float.TryParse(a[1], s, c, out g) && float.TryParse(a[2], s, c, out b) ? new Color(Mathf.Clamp01(r), Mathf.Clamp01(g), Mathf.Clamp01(b)) : was; }
         public static void Load()
         {
-            if (read) return; read = true; try
+            if (read) return; read = true; colours = screws = true; Tune.Code(); foreach (string k in Fuel.Names) Fuel.Named(k).Plain(); try   // first the values of the code: what is no longer in the file, or came from the menu, must not pass for the standard
             {
                 var all = fileFirst ? new List<ConfigNode>() : GameDatabase.Instance.GetConfigNodes("BILLOW_SMOKE").ToList(); if (all.Count == 0) { var f = ConfigNode.Load(KSPUtil.ApplicationRootPath + "GameData/Billow/SmokeRules.cfg"); if (f != null) all.AddRange(f.GetNodes("BILLOW_SMOKE")); }
                 foreach (var n in all)
@@ -25,12 +25,12 @@ namespace Billow
                 }
             }
             catch (Exception e) { bad = true; Debug.LogWarning("[Billow] SmokeRules.cfg: " + e.Message); }
-            streams = Mathf.Clamp(streams, 0, 8); spin1 = Mathf.Max(spin1, spin0 + 0.01f); fullAt = Mathf.Max(fullAt, startsAt + 0.01f); pitch = Mathf.Max(pitch, 20); raw = new[] { wings, debris, exhaust, blasts, dying }; own = new[] { colours, screws }; if (stuff.Count == 0) stuff.Add(new Stuff { name = "aluminium", colour = new Color(1, 0.74f, 0.26f), strength = 0.75f }); Apply(); note = stuff.Count + " materials";
+            streams = Mathf.Clamp(streams, 0, 8); spin1 = Mathf.Max(spin1, spin0 + 0.01f); fullAt = Mathf.Max(fullAt, startsAt + 0.01f); pitch = Mathf.Max(pitch, 20); own = new[] { colours, screws }; if (stuff.Count == 0) stuff.Add(new Stuff { name = "aluminium", colour = new Color(1, 0.74f, 0.26f), strength = 0.75f }); foreach (string k in Fuel.Names) Fuel.Named(k).Mark(); foreach (var s in stuff) Tune.Material(s); Tune.FromFile(); Apply(); note = stuff.Count + " materials";
         }
-        static float[] raw; static bool[] own; static bool fileFirst;
-        // the menu's two switches on top of what the file says
-        public static void Apply() { if (raw == null) return; colours = own[0] && Options.colours; screws = own[1] && Options.screws; wings = screws ? raw[0] : 0; debris = screws ? raw[1] : 0; exhaust = screws ? raw[2] : 0; blasts = colours ? raw[3] : 0; dying = colours ? raw[4] : 0; }
-        public static string Reload() { stuff.Clear(); known.Clear(); if (raw != null) { wings = raw[0]; debris = raw[1]; exhaust = raw[2]; blasts = raw[3]; dying = raw[4]; colours = own[0]; screws = own[1]; } read = false; fileFirst = true; bad = false; Load(); return bad ? "The rules file has a mistake in it; see KSP.log." : "Rules read again: " + note + "."; }
+        static bool[] own; static bool fileFirst;
+        // the menu on top of what the file says: the advanced settings, then the two switches
+        public static void Apply() { if (own == null) return; Tune.Push(); spin1 = Mathf.Max(spin1, spin0 + 0.01f); fullAt = Mathf.Max(fullAt, startsAt + 0.01f); colours = own[0] && Options.colours; screws = own[1] && Options.screws; if (!screws) wings = debris = exhaust = 0; if (!colours) blasts = dying = 0; }
+        public static string Reload() { stuff.Clear(); known.Clear(); read = false; fileFirst = true; bad = false; Load(); return bad ? "The rules file has a mistake in it; see KSP.log." : "Rules read again: " + note + "."; }
         static bool bad;
         // from the part's own definition, so it works for a part that is already gone too
         public static Stuff Of(AvailablePart a)

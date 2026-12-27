@@ -2,7 +2,7 @@ using System; using System.Collections.Generic; using UnityEngine;
 namespace Billow
 {
     // Water thrown up where something hits the sea or goes off in it. Every drop flies its own arc, so the shader can work out from place and age how fast the water there was thrown: column, crown and spikes come from that one rule.
-    class Splash { public Vector3d at; public float age, H, R, H1, R1, seed; public double energy; public Vector3 drift, wind; public float G; public float V => Mathf.Sqrt(2 * G * H); public float Life => 2 * V / G + 5 + H * 0.12f; }
+    class Splash { public Vector3d at; public float age, H, R, H1, R1, seed; public double energy; public Vector3 drift, wind; public float G; public float V => Mathf.Sqrt(2 * G * H); public float Life => 2 * V / G + 5 * Tune.splashLast.v + H * 0.12f * Tune.splashLast.v; }
     public partial class Core
     {
         const int SN = 6; readonly List<Splash> splashes = new List<Splash>(); readonly Dictionary<uint, float> wetted = new Dictionary<uint, float>(); static readonly string[] snames = { "_SpA", "_SpB", "_SpC", "_SpD", "_SpE" }; static readonly Vector4[][] sv = { new Vector4[SN], new Vector4[SN], new Vector4[SN], new Vector4[SN], new Vector4[SN] }; public static string splashNote = ""; public static int splashCount; public static bool noSpray;   // for tests
@@ -18,7 +18,7 @@ namespace Billow
         }
         static float Worth(Splash s) => s.H * (1 - s.age / s.Life);
         // height goes with the fourth root of the energy, as for real impacts and depth charges
-        void Size(Splash s, float wide) { s.H1 = Mathf.Clamp(3.4f * Mathf.Pow((float)(s.energy / (1000 * s.G)), 0.25f), 0.8f, 150); s.R1 = Mathf.Clamp(Mathf.Max(wide, s.H1 * 0.10f), 0.35f, s.H1 * 0.35f + 0.4f); splashNote = "energy " + (s.energy / 1e6).ToString("0.00") + " MJ, height " + s.H1.ToString("0.0") + " m, width " + s.R1.ToString("0.0") + " m"; }
+        void Size(Splash s, float wide) { s.H1 = Mathf.Clamp(3.4f * Tune.splashHigh.v * Mathf.Pow((float)(s.energy / (1000 * s.G)), 0.25f), 0.8f, 150); s.R1 = Mathf.Clamp(Mathf.Max(wide, s.H1 * 0.10f), 0.35f, s.H1 * 0.35f + 0.4f); splashNote = "energy " + (s.energy / 1e6).ToString("0.00") + " MJ, height " + s.H1.ToString("0.0") + " m, width " + s.R1.ToString("0.0") + " m"; }
         void AgeSplash(float dt) { for (int i = splashes.Count - 1; i >= 0; i--) { var s = splashes[i]; s.age += dt; float k = 1 - Mathf.Exp(-dt * 12); s.H += (s.H1 - s.H) * k; s.R += (s.R1 - s.R) * k; if (s.age > s.Life) splashes.RemoveAt(i); } }
         void SplashVectors(Vector3d corner, Vector3d eye, UnityEngine.Rendering.CommandBuffer cb, Action<string, Vector4> S)
         {

@@ -1,5 +1,74 @@
 # Changelog
 
+## 1.3.0 (2026-12-27)
+
+**Engine plumes**
+- Plumes of engines side by side no longer pinch to less than the width of the engines. Each keeps its own line until they have grown together.
+- Exhaust of a flying craft reaches about twice as far, by the physics of a jet along the flight path.
+- An engine held still makes a tall pillar instead of a ball of smoke; a swinging one leaves a clean spiral.
+- Smoke trails are rough and irregular, without ribs or repeating patterns.
+- Plumes go from smooth to rough gradually and leave the nozzle wider the higher you are.
+- The pattern of a still plume keeps moving, also near the nozzle.
+- Ground dust starts when the exhaust reaches the ground, not when the engine lights.
+- Pale exhaust has soft grey shadows instead of charcoal ones, and its foot matches the dust around it.
+- No more thick beams of smoke on the ground as a craft climbs away.
+- Plumes that hit the ground or a wall build up and are pushed outward.
+- An engine without smoke of its own blows a gap in a smoke pillar, and the smoke it pushes aside thins out.
+- After burn-out the end of the plume fades instead of being cut off.
+
+**Torn-off parts and debris**
+- Parts sputter suddenly and violently, from an opening that fits the part, with smoke to match its size.
+- Debris trails rise, churn and fade like the smoke of an explosion. They start all over a wreck, each tank throws its own, and they curve.
+- Smoke of fast spinning wreckage curves instead of forming straight bars.
+- In fast collisions much of the wreckage blows up at once; what survives and spills fuel mostly blows up later.
+
+**Explosions**
+- A blast in the air follows the motion of the part that blew up, at every speed, and no two look alike.
+- Two craft that hit each other hard burn where they meet, not only in two separate fireballs.
+- Smoke that had to go to save time no longer comes back.
+- Blasts in still air open to all sides, then the hot smoke rises.
+- Blasts in thin air no longer look like pillars that keep their shape.
+- Ground dust follows the ground shock first, then the air shock.
+- Very large explosions climb faster and higher.
+- Explosions on the ground throw up uneven bunches of dark dirt. Lumps fall and leave a trail of finer dirt, and the finest dust hangs in the air.
+- Explosions a little above the ground blow dust along it, weaker the higher they are.
+- Without air an explosion is a short flash with sparks, scraps and a thin curtain of dust, which all fall at the gravity of that world. No smoke stays behind.
+- With air, thrown earth is a torn curtain that bursts out and hangs. Without air it is a sheet of fine threads on clean arcs.
+- The shock through the ground makes the dust hop.
+- Several ground blasts close together each keep their own smoke.
+- Explosions in a row, small or strong, on the ground or in the air, no longer make older smoke vanish, change colour or flash orange by day.
+- Small blasts in the air leave clean puffs, with almost no threads and no white mist.
+
+**Looks**
+- Fixed: the picture was upside down without Scatterer, EVE or Deferred.
+- Fixed: engines heat the smoke cloud under them again, so it rises a little higher. This was lost in 1.2.1.
+- Fixed: dust that races along the ground on planets with air has soft edges, and billows where the dust of two engines meets.
+- Fixed: black smoke that blows close past the camera no longer shows curved stripes, round holes or coarse grain.
+- Fixed ribs, layers and warping in smoke, smoke snapping into place, and the angular dust ring.
+
+**Space jellyfish**
+- New look: older gas drifts out behind the bell in long wisps.
+- New: "Seen from this distance on, km" (Look, Advanced settings, Near space). At 0 you also see it from beside the craft, as a faint, shimmering mist. Standard: 4 km, as before.
+- When a stage drops, the old bell breaks free, swells and fades, and the next stage blows a smaller, brighter one ahead.
+- Drawn much faster, above all after stages have dropped.
+
+**Speed**
+- Looking back along a long trail, smoke takes about a third less time to draw; the launch cloud from half a kilometre away about a fifth less. Many explosions at once run about as fast as before (picture quality 60, RTX 3050 laptop).
+- With a lot of thick smoke close to the camera, as in a crash, Billow now works out fewer rays by itself. The picture stays almost the same.
+- New: Performance mode, in the menu under Look. Softer smoke for higher frame rates: about 30 % more than 1.2.2 with twelve explosions at once. Off by default.
+- New: "Keep all smoke", in the menu under Look, for strong graphics cards. Off by default.
+
+**Advanced settings**
+- New: "Advanced settings", the last switch on the page Look. It opens a tab with over 200 settings in 15 sections: smoke, engines, each fuel, explosions, wreckage, dust and water, the soil of each planet, re-entry, materials, near space, light, wind and sound, limits, behaviour.
+- Colours can be changed too: smoke and flame of each fuel, dust of each planet, fire (edge, middle, core) and the shadow of smoke.
+- Search, typed numbers, undo, reset for each section, and "Hold to compare" with the standard look.
+- Presets, and copy and paste to share a look as text.
+- "Use standard" switches all changes off and keeps them.
+- The key that turns Billow on and off can be changed.
+- "Record 30 seconds" lists the advanced settings you changed.
+- Nothing changes if you leave the switch alone: the standard look is the same.
+- A section Performance chooses what Performance mode leaves alone.
+
 ## 1.2.2 (2026-12-24)
 
 ![Space jellyfish](images/jellyfish.jpg)

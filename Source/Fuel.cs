@@ -5,13 +5,18 @@ namespace Billow
     class Fuel
     {
         public string name; public float soot, water, glow, sootLife, contrail; public Color ash, flame;
-        static Fuel F(string n, float soot, float water, float contrail, float life, float glow, Color ash, Color flame) => new Fuel { name = n, soot = soot, water = water, contrail = contrail, sootLife = life, glow = glow, ash = ash, flame = flame };
+        static Fuel F(string n, float soot, float water, float contrail, float life, float glow, Color ash, Color flame) => new Fuel { name = n, soot = soot, water = water, contrail = contrail, sootLife = life, glow = glow, ash = ash, flame = flame }.Keep();
+        // three layers: the values above, the rules file, the menu. "soot0" and "water0" are what the file says; the menu multiplies them
+        Fuel code; public float soot0, water0; bool marked; public bool dyed; Fuel Keep() { code = (Fuel)MemberwiseClone(); return this; }
+        internal static readonly string[] Names = { "solid", "kerolox", "methalox", "hydrolox", "hypergolic", "jet" };
+        internal void Plain() { soot = code.soot; water = code.water; sootLife = code.sootLife; glow = code.glow; ash = code.ash; flame = code.flame; } internal void Mark() { soot0 = soot; water0 = water; marked = true; }
+        public float Natural => marked ? soot0 : soot;   // what kind of fuel it is does not change with the slider: methane smoking four times as much is still a clean fuel
         static readonly Dictionary<string, Fuel> all = new Dictionary<string, Fuel>
         {
             // aluminium oxide: dense and white, the slowest to go
-            { "solid", F("solid", 230, 0.25f, 7.0e-5f, 55, 1.6f, new Color(0.93f, 0.91f, 0.88f), new Color(2.6f, 1.45f, 0.62f)) },
+            { "solid", F("solid", 230, 0.25f, 7.0e-5f, 42, 1.6f, new Color(0.93f, 0.91f, 0.88f), new Color(2.6f, 1.45f, 0.62f)) },
             // kerosene: thin brown-grey soot, a contrail only where the air is cold enough
-            { "kerolox", F("kerolox", 2.4f, 0.28f, 4.7e-5f, 28, 0.5f, new Color(0.40f, 0.36f, 0.32f), new Color(1.9f, 1.05f, 0.42f)) },
+            { "kerolox", F("kerolox", 2.4f, 0.28f, 4.7e-5f, 24, 0.5f, new Color(0.40f, 0.36f, 0.32f), new Color(1.9f, 1.05f, 0.42f)) },
             { "methalox", F("methalox", 0.35f, 0.45f, 5.5e-5f, 20, 0, new Color(0.62f, 0.62f, 0.62f), new Color(0.75f, 0.6f, 0.85f)) },
             // hydrogen: only water, so clear until it condenses
             { "hydrolox", F("hydrolox", 0, 0.95f, 1.2e-4f, 14, 0, Color.white, new Color(0.55f, 0.42f, 0.5f)) },

@@ -4,7 +4,7 @@ namespace Billow
     // A tank or booster that is torn off with fuel in it does not just fall: the fuel burns out of the tear, pushes the piece along and leaves a trail.
     // Goes by what is in the part, never by its name, so parts of any mod count. What burns, and as what, is in SmokeRules.cfg (BURNS nodes; other mods can add some)
     class Burns { public string fuel = "kerolox"; public bool self; }
-    class Leak { public Part part; public Vector3 at, dir; public float age, last, size, push, seed, heat, sooty; public Color ash; public Trail trail; public float power = 1, want = 1, next, doom = -1; public bool solid; public double kg; }
+    class Leak { public Part part; public Vector3 at, dir; public float age, last, size, push, seed, heat, sooty; public Color ash; public Fuel fuel; public float hole, burstAt = -9; public int phase; public Vector3 kick; public float power = 1, want = 1, next, doom = -1, blow = -1; public bool solid; public double kg; }
     static class Burn
     {
         public static readonly Dictionary<string, Burns> what = new Dictionary<string, Burns>(StringComparer.OrdinalIgnoreCase); public static readonly HashSet<string> ox = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -30,37 +30,88 @@ namespace Billow
     }
     public partial class Core
     {
-        internal readonly List<Leak> leaks = new List<Leak>(); internal int leaked, leakBlown; bool leakFault; const int MostLeaks = 10;
+        internal readonly List<Leak> leaks = new List<Leak>(); internal int leaked, leakBlown; bool leakFault;
         // which craft just lost a part for good: only then does something burst. A stage let go or a piece that comes loose is no explosion
         readonly Dictionary<uint, float> died = new Dictionary<uint, float>(); void Dead(Part p) { if (p != null && p.vessel != null) { if (died.Count > 200) died.Clear(); died[p.vessel.persistentId] = Time.time; } }
         void LeakLinks(bool on) { if (on) GameEvents.onPartWillDie.Add(Dead); else GameEvents.onPartWillDie.Remove(Dead); if (on) { GameEvents.onPartJointBreak.Add(Torn); GameEvents.onPartWillDie.Add(Beside); } else { GameEvents.onPartJointBreak.Remove(Torn); GameEvents.onPartWillDie.Remove(Beside); } }
+        // Hard hits. How fast two things met decides what becomes of the wreckage: full tanks near the place mostly go up within the first second, and what lives through that and spills fuel mostly blows up later (user, 2026-12-25).
+        // Only what nobody flies: see Wreck. A stage that is let go hits nothing and tears nothing
+        class Hit { public Vector3d at; public float speed, time; public double kg; public Vector3d spot; public Mix mix; public Vector3 vel, axis; } static readonly List<Hit> hits = new List<Hit>(); static readonly HashSet<Part> judged = new HashSet<Part>(); const float Hard = 60, Around = 55, Later = 1.5f; internal static int blownAtOnce;
+        internal static void Bump(Part __instance, Collision __0)
+        {
+            float s = __0.relativeVelocity.magnitude; if (s < Hard || !Working || !Options.leaks || CheatOptions.NoCrashDamage || __instance == null || __instance.vessel == null || __instance.vessel.packed) return;
+            var b = __instance.vessel.mainBody; Vector3d at = b.GetRelSurfacePosition(__instance.transform.position); foreach (var h in hits) if (Time.time - h.time < 0.25f && (h.at - at).magnitude < 20) { h.speed = Mathf.Max(h.speed, s); return; } if (hits.Count >= 16) return;
+            var n = new Hit { at = at, speed = s, time = Time.time }; hits.Add(n); var o = __0.collider != null ? __0.collider.GetComponentInParent<Part>() : null; if (o == null || o.vessel == null || o.vessel == __instance.vessel || o.vessel.isEVA) return;
+            // Two craft: where they meet both are crushed and part of their fuel burns there, at once, before the halves have gone on. Without it nothing was left between two fireballs far apart (user, 2026-12-25)
+            foreach (var h in hits) if (h != n && h.kg > 0) return; double most = 0; float mass = 0; Vector3 mv = Vector3.zero; Vector3 w = __instance.transform.position; foreach (var v in new[] { __instance.vessel, o.vessel }) foreach (var p in v.parts) { if (p == null || p.State == PartStates.DEAD || (p.transform.position - w).sqrMagnitude > 24 * 24) continue; float m1 = p.mass + p.resourceMass; mass += m1; mv += (p.rb != null ? p.rb.velocity : v.rootPart.rb != null ? v.rootPart.rb.velocity : Vector3.zero) * m1; Mix x; bool self, solid; double kg = Burn.In(p, out x, out self, out solid); n.kg += kg; if (kg > most) { most = kg; n.mix = x; } }
+            n.kg *= 0.32; n.spot = QuaternionD.Inverse((QuaternionD)b.bodyTransform.rotation) * ((Vector3d)w - b.position); n.vel = mv / Mathf.Max(mass, 0.01f) + (Vector3)Krakensbane.GetFrameVelocity(); n.axis = __0.relativeVelocity / s;
+        }
+        static float Struck(Part p, float reach) { if (hits.Count == 0) return 0; Vector3d at = p.vessel.mainBody.GetRelSurfacePosition(p.transform.position); float s = 0; foreach (var h in hits) if ((h.at - at).magnitude < reach + 0.5f * h.speed * (Time.time - h.time)) s = Mathf.Max(s, h.speed); return s; }
+        Vector3 crush;   // set while the blast at the place of a crash is made: the way the two came together. It is squeezed out to the sides
+        void Judge()
+        {
+            if (hits.Count == 0) { if (judged.Count > 0) judged.Clear(); return; } hits.RemoveAll(h => Time.time - h.time > Later); if (hits.Count == 0) return;
+            foreach (var h in hits) if (h.kg > 150 && Time.time - h.time > 0.03f) { float kg = (float)h.kg; h.kg = -1; var b = body; crush = LocalDir((Vector3d)h.axis); try { Explode((Vector3)(b.position + (QuaternionD)b.bodyTransform.rotation * h.spot), h.vel, kg, 2, h.mix, false, null, 3); } finally { crush = Vector3.zero; } }
+            foreach (var v in FlightGlobals.VesselsLoaded)   // pieces come loose over several frames (Crash.cs), so each is judged once, when it has become wreckage
+            {
+                if (v.packed || !Wreck(v)) continue; foreach (var p in v.parts)
+                {
+                    if (p == null || p.State == PartStates.DEAD || p.resourceMass < 0.05f || judged.Contains(p) || Crash.Condemned(p)) continue; float s = Struck(p, Around); if (s <= 0) continue; judged.Add(p); Mix m; bool self, solid; if (Burn.In(p, out m, out self, out solid) < 50 || !self && m.has < 0.4f && !body.atmosphereContainsOxygen) continue;
+                    if (dice.NextDouble() < Mathf.Lerp(0.3f, 0.55f, Mathf.InverseLerp(Hard, 300, s)) * Tune.burnBlow.v) { blownAtOnce++; { float late = Rnd(0, 1); Crash.Blow(p, 0.02f + 0.5f * late * late); } } else Open(p, null, 1);   // it lives, but not in one piece: it spills its fuel, burns, and mostly blows up a few seconds later
+                }
+            }
+        }
         void Torn(PartJoint j, float force) { if (force <= 0 || j == null) return; Open(j.Host, j.Target, 0.8f); Open(j.Target, j.Host, 0.8f); }   // staging lets go with no force
         void Beside(Part p) { if (p == null) return; Open(p.parent, p, 0.55f); if (p.children != null) foreach (var c in p.children) Open(c, p, 0.55f); }   // the part next to it blew up
         void Open(Part p, Part from, float chance)
         {
-            if (leakFault || !Working || !Options.leaks || p == null || from == null || p.State == PartStates.DEAD || p.vessel == null || p.vessel.packed || !p.vessel.loaded || body == null) return;
+            if (leakFault || !Working || !Options.leaks || Budget.Leaks <= 0 || p == null || p.State == PartStates.DEAD || p.vessel == null || p.vessel.packed || !p.vessel.loaded || body == null || Crash.Condemned(p)) return;
             try
             {
-                foreach (var l in leaks) if (l.part == p) return; Mix mix; bool self, solid; float hull; double kg = Burn.In(p, out mix, out self, out solid); if (kg < 4 || dice.NextDouble() > chance) return;
-                Leak worst = null; if (leaks.Count >= MostLeaks) { foreach (var l in leaks) if (worst == null || l.kg < worst.kg) worst = l; if (worst.kg >= kg) return; leaks.Remove(worst); }
-                Vector3 c = p.transform.TransformPoint(p.CoMOffset), other = from.transform.position, at = (c + other) * 0.5f; float near = 1e9f; foreach (var col in p.GetComponentsInChildren<Collider>()) { var mc = col as MeshCollider; if (!col.enabled || col.isTrigger || mc != null && !mc.convex || col.GetComponentInParent<Part>() != p) continue; Vector3 q = col.ClosestPoint(other); float d = (q - other).sqrMagnitude; if (d < near) { near = d; at = q; } }
-                { Vector3 z = p.prefabSize; float mid = z.x + z.y + z.z - Mathf.Max(z.x, Mathf.Max(z.y, z.z)) - Mathf.Min(z.x, Mathf.Min(z.y, z.z)); hull = mid > 0.05f ? mid * 0.75f : 9; } Vector3 dir = at - c; if (dir.sqrMagnitude < 0.01f) dir = other - c; if (dir.sqrMagnitude < 0.01f) dir = p.transform.up; float size = Mathf.Clamp(Mathf.Pow((float)kg / 1000, 1f / 3) * 0.9f, 0.25f, 2.2f); size = Mathf.Clamp(size, Mathf.Min(hull * 0.4f, 2.5f), Mathf.Max(hull, 0.2f)); dir = (dir.normalized + Ball() * 0.45f).normalized;
-                leaks.Add(new Leak { part = p, at = p.transform.InverseTransformPoint(at), dir = p.transform.InverseTransformDirection(dir), last = Mathf.Clamp(2 + 0.9f * Mathf.Pow((float)kg, 1f / 3), 2.5f, 11) * Rnd(0.7f, 1.25f), size = size, push = solid ? Rnd(10, 20) : Rnd(3, 8), seed = Rnd(0, 99), heat = self ? 1 : mix.has, sooty = mix.Soot, ash = mix.Smoke, solid = solid, kg = kg, trail = new Trail { kind = "leak" } }); trails.Add(leaks[leaks.Count - 1].trail); leaked++;
+                foreach (var l in leaks) if (l.part == p) return; Mix mix; bool self, solid; float hull; double kg = Burn.In(p, out mix, out self, out solid); if (kg < 4 || dice.NextDouble() > chance * Tune.burnChance.v) return;
+                Leak worst = null; if (leaks.Count >= Budget.Leaks) { foreach (var l in leaks) if (worst == null || l.kg < worst.kg) worst = l; if (worst.kg >= kg) return; leaks.Remove(worst); }
+                Vector3 c = p.transform.TransformPoint(p.CoMOffset), other = from != null ? from.transform.position : c + (Mathf.Abs(Ball().x) < 0.35f ? p.transform.right : p.transform.up * Mathf.Sign(Rnd(-1, 1))) * 3, at = (c + other) * 0.5f; float near = 1e9f; foreach (var col in p.GetComponentsInChildren<Collider>()) { var mc = col as MeshCollider; if (!col.enabled || col.isTrigger || mc != null && !mc.convex || col.GetComponentInParent<Part>() != p) continue; Vector3 q = col.ClosestPoint(other); float d = (q - other).sqrMagnitude; if (d < near) { near = d; at = q; } }
+                Vector3 dir = at - c; if (dir.sqrMagnitude < 0.01f) dir = other - c; if (dir.sqrMagnitude < 0.01f) dir = p.transform.up; dir.Normalize(); hull = Hole(p, ref dir, ref at); dir = (dir + Ball() * 0.16f).normalized; float cubed = Mathf.Pow((float)kg, 1f / 3);
+                var f = new Fuel { name = "wreck", soot = solid ? 95 : Mathf.Lerp(1.5f, 14, mix.Soot), water = 0.12f, contrail = 5e-5f, sootLife = solid ? 34 : 20, glow = 1.15f, ash = mix.Smoke, flame = new Color(2.3f, 1.15f, 0.42f) };
+                leaks.Add(new Leak { part = p, at = p.transform.InverseTransformPoint(at), dir = p.transform.InverseTransformDirection(dir), last = Mathf.Clamp(2 + 0.9f * cubed, 2.5f, 11) * Rnd(0.7f, 1.25f) * Tune.burnLast.v, size = hull, hole = hull, push = (solid ? Rnd(10, 20) : Rnd(3, 8)) * Tune.burnPush.v, seed = Rnd(0, 99), heat = self ? 1 : mix.has, sooty = mix.Soot, ash = mix.Smoke, solid = solid, kg = kg, fuel = f, power = 0.2f, want = 3.2f, next = Rnd(0.18f, 0.35f), phase = 1 }); leaked++; { var l = leaks[leaks.Count - 1]; if (dice.NextDouble() < (Struck(p, Around * 2) > 0 ? 0.9f : 0.65f) * Tune.burnBlow.v) l.blow = l.last * Rnd(0.06f, 0.55f); }   // settled when it tears: most burn for a while and then blow up
             }
             catch (Exception e) { leakFault = true; Debug.LogWarning("[Billow] burning wreckage switched off: " + e); }
         }
+        // How wide the torn end is, read from the part's own mesh as for the nozzles: what lies in the last slice towards the tear. A tear in the side is as wide as the part there, not as long as the whole tank
+        static readonly Dictionary<string, Vector4> holes = new Dictionary<string, Vector4>();
+        static float Hole(Part p, ref Vector3 dir, ref Vector3 at)
+        {
+            Transform t = p.transform; Vector3 dl = t.InverseTransformDirection(dir); { float ax = Mathf.Abs(dl.x), ay = Mathf.Abs(dl.y), az = Mathf.Abs(dl.z); if (ay > 0.8f) dl = Vector3.up * Mathf.Sign(dl.y); else { dl.y = 0; dl.Normalize(); } }   /* parts are built along y */
+            string key = (p.partInfo != null ? p.partInfo.name : p.name) + "|" + (p.variants != null && p.variants.SelectedVariant != null ? p.variants.SelectedVariant.Name : "") + "|" + p.scaleFactor.ToString("0.00") + "|" + Mathf.RoundToInt(dl.x * 4) + "," + Mathf.RoundToInt(dl.y * 4) + "," + Mathf.RoundToInt(dl.z * 4); Vector4 h;
+            if (!holes.TryGetValue(key, out h))
+            {
+                var all = new List<Vector3>(); foreach (var mf in p.GetComponentsInChildren<MeshFilter>()) { var m = mf.sharedMesh; var re = mf.GetComponent<MeshRenderer>(); if (m == null || !m.isReadable || re == null || !re.enabled || mf.GetComponentInParent<Part>() != p) continue; string n = mf.name.ToLowerInvariant(); if (n.Contains("plume") || n.Contains("flame") || n.Contains("shroud") || n.Contains("fairing") || n.StartsWith("fx") || re.sharedMaterial != null && re.sharedMaterial.shader != null && re.sharedMaterial.shader.name.Contains("Waterfall")) continue; var v = m.vertices; int step = Mathf.Max(1, v.Length / 1500); for (int i = 0; i < v.Length; i += step) all.Add(t.InverseTransformPoint(mf.transform.TransformPoint(v[i]))); }
+                Vector3 e = Vector3.Cross(dl, Mathf.Abs(dl.y) < 0.8f ? Vector3.up : Vector3.right).normalized, f = Vector3.Cross(dl, e); h = Vector4.zero;
+                if (all.Count > 20)
+                {
+                    var s = new List<float>(); foreach (var q in all) s.Add(Vector3.Dot(q, dl)); s.Sort(); float hi = s[(int)(s.Count * 0.985f)], lo = s[(int)(s.Count * 0.015f)], from = hi - 0.14f * (hi - lo) - 0.01f; var a = new List<float>(); var b = new List<float>(); foreach (var q in all) if (Vector3.Dot(q, dl) >= from) { a.Add(Vector3.Dot(q, e)); b.Add(Vector3.Dot(q, f)); }
+                    if (a.Count > 6) { a.Sort(); b.Sort(); int c = a.Count, i0 = (int)(c * 0.03f), i1 = c - 1 - i0; float wa = (a[i1] - a[i0]) * 0.5f, wb = (b[i1] - b[i0]) * 0.5f, small = Mathf.Min(wa, wb), big = Mathf.Min(Mathf.Max(wa, wb), 1.5f * small); Vector3 mid = dl * hi + e * ((a[i1] + a[i0]) * 0.5f) + f * ((b[i1] + b[i0]) * 0.5f); h = new Vector4(mid.x, mid.y, mid.z, Mathf.Sqrt(small * big)); }
+                }
+                if (h.w < 0.03f) { Vector3 z = p.prefabSize; float x1 = Mathf.Abs(dl.y) > 0.8f ? Mathf.Min(z.x, z.z) : Mathf.Min(Mathf.Min(z.x, z.z), z.y); Vector3 mid = Vector3.Scale(dl, z) * 0.5f; h = new Vector4(mid.x, mid.y, mid.z, Mathf.Clamp(x1 * 0.5f, 0.1f, 5)); }
+                holes[key] = h;
+            }
+            dir = t.TransformDirection(dl); at = t.TransformPoint(new Vector3(h.x, h.y, h.z)); return h.w;
+        }
         static bool Wreck(Vessel v) => v != null && v != FlightGlobals.ActiveVessel && !v.isEVA && v.GetCrewCount() == 0 && !v.IsControllable;   // only what nobody flies is pushed about and burnt empty
-        static float Sputter(Leak l) { float left = 1 - l.age / l.last, n = Mathf.PerlinNoise(l.age * (l.solid ? 3 : 5), l.seed); return l.power * Mathf.Clamp01(Mathf.Sqrt(Mathf.Max(left, 0)) * Mathf.Clamp01(l.age / 0.12f) * Mathf.Clamp01(l.solid ? 0.7f + 0.5f * n : 0.35f + n * 0.9f)); }
+        static float Sputter(Leak l) { float left = Mathf.Clamp01(1 - l.age / l.last), n = Mathf.PerlinNoise(l.age * 17, l.seed), m = Mathf.PerlinNoise(l.age * 5, l.seed + 40); return Mathf.Clamp(l.power * Mathf.Sqrt(left) * Mathf.Clamp01(l.age / 0.03f + 0.3f) * (0.62f + 0.5f * n + 0.25f * m), 0.04f, 3.2f); }
         // the fire changes its mind: weak, steady, a strong jet, or almost out for a moment. A strong one may tear the tank open: it flares up and blows. True = now
         bool Mood(Leak l, float dt)
         {
             if (l.doom > 0) { l.want = 3.6f; if ((l.doom -= dt) <= 0) return true; }
             else if (l.age >= l.next)
             {
-                double x = dice.NextDouble(); if (x < 0.14) { l.want = 0.04f; l.next = l.age + Rnd(0.1f, 0.45f); } else if (x < 0.5) { l.want = Rnd(0.15f, 0.5f); l.next = l.age + Rnd(0.3f, 1.6f); } else if (x < 0.8) { l.want = Rnd(0.6f, 1.3f); l.next = l.age + Rnd(0.3f, 1.4f); } else { l.want = Rnd(1.7f, 3.2f); l.next = l.age + Rnd(0.25f, 1.1f); }
+                // it chokes, then bursts open: pressure builds up behind whatever blocks the hole. Phases: 1 burst, 2 burning on, 0 choked
+                if (l.phase == 1) { l.phase = 2; l.want = Rnd(0.22f, 0.7f); l.next = l.age + Rnd(0.15f, 0.6f); }
+                else if (l.phase == 2 && dice.NextDouble() < 0.65) { l.phase = 0; l.want = 0.03f; l.next = l.age + Rnd(0.10f, 0.40f); }
+                else { l.phase = 1; l.want = Rnd(2.0f, 3.4f); l.next = l.age + Rnd(0.09f, 0.30f); l.kick = Ball() * Rnd(0.10f, 0.34f); }
             }
-            l.power += (l.want - l.power) * (1 - Mathf.Exp(-dt / (l.want > l.power ? 0.07f : 0.16f)));
-            if (l.doom < 0 && l.power > 1.6f && l.heat > 0.4f && l.kg > 20 && l.age > 0.5f && dice.NextDouble() < dt * 0.4f && Wreck(l.part.vessel) && !CheatOptions.NoCrashDamage) l.doom = Rnd(0.15f, 0.45f); return false;
+            l.power += (l.want - l.power) * (1 - Mathf.Exp(-dt / (l.want > l.power ? 0.02f : 0.13f)));
+            if (l.doom < 0 && l.blow > 0 && l.age > l.blow && l.heat > 0.4f && l.kg > 20 && l.age > 0.5f && Wreck(l.part.vessel) && !CheatOptions.NoCrashDamage) l.doom = Rnd(0.15f, 0.45f); return false;
         }
         void LeakPush()
         {
@@ -69,7 +120,7 @@ namespace Billow
             {
                 float dt = Time.fixedDeltaTime; foreach (var l in leaks)
                 {
-                    var p = l.part; if (p == null || p.State == PartStates.DEAD || p.vessel == null || p.vessel.packed || !Wreck(p.vessel) || p.rb == null) continue; float f = Sputter(l), mass = Mathf.Max((float)p.vessel.GetTotalMass(), 0.02f), speed = l.heat > 0.05f ? (l.solid ? 900 : 380) : 70, most = (float)(l.kg / l.last) * speed / 1000;   // never more than the fuel could give, kN
+                    var p = l.part; if (p == null || p.State == PartStates.DEAD || p.vessel == null || p.vessel.packed || !Wreck(p.vessel) || p.rb == null) continue; float f = Mathf.Min(Sputter(l), 1.6f), mass = Mathf.Max((float)p.vessel.GetTotalMass(), 0.02f), speed = l.heat > 0.05f ? (l.solid ? 900 : 380) : 70, most = (float)(l.kg / l.last) * speed / 1000;   // never more than the fuel could give, kN
                     float push = Mathf.Min(mass * l.push, most) * f * Mathf.Lerp(0.3f, 1, l.heat); Vector3 way = -p.transform.TransformDirection(l.dir) * push; if (p.rb.angularVelocity.magnitude < 3.5f) p.AddForceAtPosition(way, p.transform.TransformPoint(l.at)); else p.AddForce(way); if (!CheatOptions.InfinitePropellant) Burn.Drain(p, l.kg / l.last * f * dt);
                 }
             }
@@ -77,15 +128,31 @@ namespace Billow
         }
         void Leaking(float dt)
         {
+            leaks.RemoveAll(l => Crash.Condemned(l.part));   // the places are for what lives
             List<Part> burst = null; for (int i = leaks.Count - 1; i >= 0; i--)
             {
                 var l = leaks[i]; var p = l.part; l.age += dt; if (p == null || p.State == PartStates.DEAD || p.vessel == null || p.vessel.packed || l.age > l.last || !Options.leaks) { leaks.RemoveAt(i); continue; }
-                if (Mood(l, dt)) { (burst ?? (burst = new List<Part>())).Add(p); leaks.RemoveAt(i); continue; } float f = Sputter(l); if (f < 0.03f) continue; float wide = Mathf.Sqrt(f); Vector3 at = p.transform.TransformPoint(l.at), dir = p.transform.TransformDirection(l.dir), v = Speed(p);
-                double pa = body.atmosphere ? body.GetPressure(Local(at).magnitude - body.Radius) * 1000 : 0; float lp = Mathf.Log10(Mathf.Max((float)pa, 1e-3f)), breath = body.atmosphere && body.atmosphereContainsOxygen ? Step(2.7f, 4.3f, lp) : 0, fire = Mathf.Max(l.heat, breath), air = Step(0.5f, 3.2f, lp); if (air < 0.02f) continue; l.heat = Mathf.MoveTowards(l.heat, fire, dt * 3);
-                Color ash = Color.Lerp(new Color(0.88f, 0.89f, 0.91f), l.solid ? l.ash : l.ash * 0.62f, fire); ash.a = 1; float dark = Mathf.Lerp(0.35f, 1, fire) * (l.solid ? 1.5f : Mathf.Lerp(0.25f, 1, l.sooty));
-                Feed(l.trail, at + dir * (0.15f * l.size), v, dir * (0.35f + 0.65f * f), 0.2f + 0.42f * l.size * wide, 18 + 105 * l.size * f, 3.4f * l.size * wide * dark * air, 0, l.solid ? 26 : 11, 1, fire > 0.1f ? -13 * fire * Mathf.Lerp(0.5f, 1, Mathf.Clamp01(f)) : 0, ash, 0, new[] { p.flightID }, cool: l.solid ? 5 : 3.2f, carry: 0.12f);
+                int was = l.phase; if (Mood(l, dt)) { (burst ?? (burst = new List<Part>())).Add(p); leaks.RemoveAt(i); continue; } if (l.phase == 1 && (was != 1 || l.burstAt < 0)) { l.burstAt = l.age; Spit(l); }
             }
             if (burst != null) foreach (var p in burst) if (p != null && p.State != PartStates.DEAD) { leakBlown++; p.explode(); }
+        }
+        // each burst knocks the smoke around it, and a big hole throws out burning bits
+        void Spit(Leak l)
+        {
+            if (!body.atmosphere) return; Vector3 at = l.part.transform.TransformPoint(l.at), dir = l.part.transform.TransformDirection(l.dir); Vector3d w = Local(at); float rho = Rho(w.magnitude - body.Radius); if (rho < 0.02f) return; Push(w, 2.5f + 3 * l.hole, Mathf.Clamp01(rho / 1.2f) * 0.6f);
+            int n = l.hole < 0.3f || l.heat < 0.3f ? 0 : l.age < 0.2f ? 3 : dice.NextDouble() < 0.6 ? 1 : 0; Vector3 v = LocalDir((Vector3d)Speed(l.part)), d = LocalDir((Vector3d)dir); for (int i = 0; i < n && chunks.Count < 20; i++) chunks.Add(new Chunk { at = w, vel = v + (d + Ball() * 0.45f).normalized * Rnd(28, 75), last = Rnd(1.2f, 3.2f), size = Mathf.Clamp(l.hole * Rnd(0.12f, 0.3f), 0.08f, 0.6f), trail = new Trail { kind = "chunk" } });
+        }
+        public static string leakNote = "";
+        // A leak is an engine nobody asked for: a real jet out of a hole as wide as the torn end, with the thrust that the fuel lost each second gives. So everything that holds for engines holds here too: calm air, tumbling, the ground, other smoke (user, 2026-12-24)
+        void LeakGuns()
+        {
+            if (!body.atmosphere) return; foreach (var l in leaks)
+            {
+                var p = l.part; if (p == null || p.vessel == null) continue; float f = Sputter(l); Vector3 at = p.transform.TransformPoint(l.at), flap = new Vector3(Mathf.PerlinNoise(l.age * 7, l.seed + 3) - 0.5f, Mathf.PerlinNoise(l.age * 7, l.seed + 13) - 0.5f, Mathf.PerlinNoise(l.age * 7, l.seed + 23) - 0.5f) * 0.42f, dir = p.transform.TransformDirection((l.dir + flap + l.kick).normalized);   /* no nozzle holds it straight: it flaps, and each burst breaks out to another side */ double alt = Local(at).magnitude - body.Radius, pa = body.GetPressure(alt) * 1000; if (Sea > 0 && alt < 0.3) continue;
+                float lp = Mathf.Log10(Mathf.Max((float)pa, 1e-3f)), breath = body.atmosphereContainsOxygen ? Step(2.7f, 4.3f, lp) : 0, fire = Mathf.Max(l.heat, breath); l.heat = Mathf.MoveTowards(l.heat, fire, Time.deltaTime * 3);
+                float flow = (float)(l.kg / l.last) * f, speed = Mathf.Lerp(90, l.solid ? 900 : 420, l.heat), th = Mathf.Max(flow * speed, 60); Color ash = Color.Lerp(new Color(0.88f, 0.89f, 0.91f), l.solid ? l.ash : l.ash * 0.6f, l.heat); ash.a = 1; l.fuel.ash = ash; l.fuel.glow = (l.solid ? 1.25f : 0.84f) * l.heat;   /* burning fuel is orange, only the grains of a booster are white-hot */ l.fuel.flame = new Color(2.3f, 1.15f, 0.42f) * l.heat;
+                uint id = p.flightID ^ 0x9E3779B9u; var g = new Gun { pos = at, dir = dir, thrust = th, mdot = flow, r0 = Mathf.Sqrt(th / 1.6e6f), fuel = l.fuel, id = id, all = new[] { id }, part = p, top = 999, lip = l.hole, rim = 0 }; guns.Add(g); vents.Add(g); groups.Add(new List<Gun> { g }); leakNote = "hole " + l.hole.ToString("0.00") + " thrust " + (th / 1000).ToString("0.0") + " kN flow " + flow.ToString("0") + " kg/s";
+            }
         }
     }
 }

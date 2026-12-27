@@ -36,7 +36,7 @@ namespace Billow
         class Tread { public List<Foot> feet = new List<Foot>(); public int count = -1; public float air, fall, wait; public bool down; public Vector3 vel; }
         readonly Dictionary<Vessel, Tread> treads = new Dictionary<Vessel, Tread>(); readonly List<Foot> touch = new List<Foot>(), lanes = new List<Foot>(); public static string dustNote = ""; public static int landings;
         // soot = dust per metre of path; jump: thrown up at this speed; g > 0 = no air, it falls
-        static Node Grain(Vector3d at, Vector3 vel, float r0, float amount, float life, float spread, float g, Color c, bool link) => new Node { pos = at, from = at, vel = vel, r0 = r0, show = 1, soot = amount * Options.density, sootLife = life, wetLife = 1, cool = 5, lin = g > 0 ? spread : 3, grow = g > 0 ? 1e6f : spread, drag = g > 0 ? 1e6f : 0.7f, fall = g, floor = g > 0 ? (float)(at.magnitude - me.body.Radius) : 0, ash = c, link = link };
+        static Node Grain(Vector3d at, Vector3 vel, float r0, float amount, float life, float spread, float g, Color c, bool link) => new Node { pos = at, from = at, vel = vel, r0 = r0, show = 1, soot = amount * Options.density * Tune.dust.v, sootLife = life * Tune.dustLast.v, wetLife = 1, cool = 5, lin = g > 0 ? spread : 3, grow = g > 0 ? 1e6f : spread, drag = g > 0 ? 1e6f : 0.7f, fall = g, floor = g > 0 ? (float)(at.magnitude - me.body.Radius) : 0, ash = c, link = link };
         void Treads(float dt)
         {
             if (treads.Count > 0 && Time.frameCount % 300 == 0) foreach (var k in treads.Keys.Where(x => x == null || !x.loaded).ToList()) treads.Remove(k); if (cam == null) return;
@@ -62,7 +62,7 @@ namespace Billow
                 double alt = body.GetAltitude(v.CoM); float thick = pa > 0 ? (float)body.GetDensity(body.GetPressure(alt), body.GetTemperature(alt)) / 1.2f : 0; bool air = thick > 0.008f; float load = Mathf.Sqrt(Mathf.Clamp(v.GetTotalMass(), 0.2f, 60)), share = Mathf.Min(1, Mathf.Sqrt(2f / Mathf.Max(lanes.Count, 1)));
                 for (int k = 0; k < lanes.Count; k++)
                 {
-                    var f = lanes[k]; if (trails.Count > 170) break; Vector3 p = f.at; if (!Physics.Raycast(p + up * 2, -up, out hit, 6, 1 << 15, QueryTriggerInteraction.Ignore) || body.ocean && body.GetAltitude(hit.point) < 0.2 || f.slide && hit.distance > 2.6f) continue; var soil = Ground.Under(body, hit.point, hit.normal, hit.collider);
+                    var f = lanes[k]; if (trails.Count > Budget.Trails(170)) break; Vector3 p = f.at; if (!Physics.Raycast(p + up * 2, -up, out hit, 6, 1 << 15, QueryTriggerInteraction.Ignore) || body.ocean && body.GetAltitude(hit.point) < 0.2 || f.slide && hit.distance > 2.6f) continue; var soil = Ground.Under(body, hit.point, hit.normal, hit.collider);
                     float power = soil.loose * share * Mathf.Clamp01((u - 1.5f) / (f.slide ? 8 : 16) / soil.hold * 40) * Mathf.Clamp(load * 0.55f, 0.35f, f.slide ? Mathf.Lerp(1.8f, 4, Mathf.InverseLerp(0.28f, 0.9f, f.wide)) : 1.8f); if (power < 0.03f || soil.loose < 0.12f) continue; if (f.line == null || !trails.Contains(f.line)) trails.Add(f.line = new Trail { kind = "dust" });
                     float r = f.slide ? f.wide : 0.28f, rise = air ? 0.5f + u * 0.03f : Mathf.Min(0.6f + u * 0.16f, 5), wob = Mathf.PerlinNoise(Time.time * 6, (f.part.persistentId % 97) * 9.1f + 3); Vector3 off = LocalDir((Vector3d)(up * rise * (0.5f + wob) + (f.slide ? Vector3.zero : right * (Mathf.Clamp(f.side, -1, 1) * u * 0.03f)) + flat * (air ? 0.12f : -0.12f)));
                     var q = Grain(Local(hit.point + up * r * 0.6f), off, r, power * (0.7f + 0.6f * wob) * (air ? 2.1f : 0.8f), air ? Mathf.Lerp(3, 11, Mathf.Sqrt(Mathf.Clamp01(thick))) : 2.2f * rise / g * 0.7f, air ? (0.6f + 0.36f * Mathf.Pow(u * load, 1f / 3)) : 0.5f, air ? 0 : g, soil.colour, true); q.lift = air ? 0.25f * Mathf.Clamp01(thick) : 0;
@@ -76,7 +76,7 @@ namespace Billow
         static float Girth(Vessel v, Vector3 up) { float r = 0.5f; foreach (var p in v.parts) if (p.GroundContact) r = Mathf.Max(r, Vector3.ProjectOnPlane(p.transform.position - (Vector3)v.CoM, up).magnitude); return Mathf.Min(r, 12); }
         void Puff(Vector3 at, Vector3 up, Soil soil, float drop, float load, float r, bool air, float thick, float g, Vector3 along)
         {
-            float power = soil.loose * Mathf.Clamp01(drop / 6 + 0.1f) * Mathf.Clamp(load * 0.6f, 0.4f, 4); if (power < 0.04f || trails.Count > 160) return; landings++; Vector3 a = Vector3.ProjectOnPlane(body.transform.up, up).normalized, b = Vector3.Cross(up, a); int n = r > 3 ? 10 : 7; float push = Mathf.Min(1.5f + drop * 0.9f, 14);
+            float power = soil.loose * Mathf.Clamp01(drop / 6 + 0.1f) * Mathf.Clamp(load * 0.6f, 0.4f, 4); if (power < 0.04f || trails.Count > Budget.Trails(160)) return; landings++; Vector3 a = Vector3.ProjectOnPlane(body.transform.up, up).normalized, b = Vector3.Cross(up, a); int n = r > 3 ? 10 : 7; float push = Mathf.Min(1.5f + drop * 0.9f, 14);
             for (int i = 0; i < n; i++)
             {
                 float w = (i + Rnd(-0.3f, 0.3f)) / n * 6.283f, k = Rnd(0.7f, 1.3f); Vector3 d = a * Mathf.Cos(w) + b * Mathf.Sin(w), o = at + d * (r * 0.6f) + up * 0.3f, vel = d * (push * k) + up * (air ? 0.35f * push * 0.3f : Mathf.Min(push * 0.3f, 4)) + along; float tf = air ? 0 : 2 * Mathf.Min(push * 0.3f, 4) / g;

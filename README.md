@@ -4,7 +4,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 ![A rocket crashes near the Space Center](images/crash.webp)
 
-**[Download Billow-1.2.2.zip](https://github.com/Enutcase/Billow/releases/download/v1.2.2/Billow-1.2.2.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.2.2)
+**[Download Billow-1.3.0.zip](https://github.com/Enutcase/Billow/releases/download/v1.3.0/Billow-1.3.0.zip)** · [What is new](https://github.com/Enutcase/Billow/releases/tag/v1.3.0)
 
 ## Before you install
 
@@ -18,7 +18,7 @@ Volumetric smoke, explosions, dust and water splashes for Kerbal Space Program (
 
 1. Close KSP.
 2. If `GameData/000_Harmony` is missing, install [Harmony 2](https://github.com/KSPModdingLibs/HarmonyKSP/releases) first.
-3. Download `Billow-1.2.2.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
+3. Download `Billow-1.3.0.zip` with the link above. (The green **Code** button also works; the mod is in its `GameData` folder.)
 4. Open the zip and copy its `GameData` folder into your KSP folder, the one with `KSP_x64.exe`. Say yes to merging.
 5. Check that this file exists: `GameData/Billow/Plugins/Billow.dll`. If you see `GameData/GameData` or `GameData/Billow/Billow`, it went one folder too deep.
 6. Start KSP and launch something. Engine smoke should appear straight away.
@@ -73,8 +73,23 @@ The first three rows: 1.2.2, some from test builds made just before it; the next
 ## Settings
 
 - **Menu:** the Billow button in the game's mod list (right side in flight, bottom row at the Space Center). The **Fuels** page switches the trail of each fuel on or off.
-- **Alt + F9** in flight turns Billow on and off.
+- **Alt + F9** in flight turns Billow on and off. You can choose another key under Advanced settings, Behaviour.
+- **Performance mode** (page Look): softer smoke, higher frame rates; Advanced settings, Performance, chooses what it leaves alone. **Keep all smoke** (same page): far less smoke is left out in big crashes, for strong graphics cards. Both are off by default.
 - **Looks:** `GameData/Billow/SmokeRules.cfg` (smoke) and `GameData/Billow/Ground.cfg` (dust). After editing `SmokeRules.cfg`, press "Reload rules" in the menu.
+
+### Advanced settings
+
+The last switch on the page **Look** opens the tab **Advanced**: over 200 settings in 15 sections, from the size of explosions to the colour of the dust on each planet.
+
+- **Search** finds a setting by name. Click a number to type one; it may go further than the slider.
+- **A dot** marks what you changed. Click it to go back to standard. **Undo** takes back the last change.
+- **Hold to compare** shows the standard look for as long as you hold it. Settings marked "New smoke only" show no difference on smoke that is already there.
+- **Presets** keep your settings under a name. **Copy** puts them on the clipboard as text, so you can share a look; **Paste** reads such a text.
+- **Use standard** on the page Look switches all changes off without deleting them. Hiding the tab does not: changed settings keep working.
+- Two settings change the flight, not only the look: "Push of the jet" and "Chance that they blow up". They only touch loose wreckage and say so in the menu.
+- Settings marked "High: slower" cost frame rate.
+
+Only what you change is saved, in `GameData/Billow/PluginData/Advanced.cfg`. Delete that file to start afresh.
 
 ## Performance
 
@@ -87,7 +102,7 @@ Launch, measured with an earlier version:
 | Launch, pad in view | 41.6 ms (24 fps) | 50.0 ms (20 fps) |
 | Same launch with the other smoke mods instead | about 59.5 ms (17 fps) | 50.1 ms (20 fps) |
 
-Looking along a long smoke trail costs the most. If it is slow, lower **Picture quality** in the menu to 80 to 100, then turn off **Smoke shadows**. A big explosion is the heaviest moment: 50 to 75 ms a frame on this laptop with 1.2.0, with single frames of up to 140 ms.
+Looking along a long smoke trail costs the most. If it is slow, lower **Picture quality** in the menu to 80 to 100, then turn on **Performance mode**, then turn off **Smoke shadows**. A big explosion is the heaviest moment: 50 to 75 ms a frame on this laptop with 1.2.0, with single frames of up to 140 ms.
 
 ## If something is wrong
 
@@ -98,7 +113,7 @@ Looking along a long smoke trail costs the most. If it is slow, lower **Picture 
 | No re-entry trail | Install Firefly. |
 | Something else | Search `KSP.log` for `[Billow]`. "ready" means it started. "not linked" names an optional mod that is missing or has changed. |
 
-**Slow, or it looks wrong?** Open the **Report** page of the menu, press "Record 30 seconds" while it happens and add the saved file to your issue. It holds your settings, graphics card, frame times and mod folder names; nothing is sent by itself.
+**Slow, or it looks wrong?** Open the **Report** page of the menu, press "Record 30 seconds" while it happens and add the saved file to your issue. It holds your settings (also the advanced ones you changed), graphics card, frame times and mod folder names; nothing is sent by itself.
 
 When you [open an issue](https://github.com/Enutcase/Billow/issues), add those log lines, your KSP version and your mod list. `KSP.log` can hold your Windows user name; remove it first.
 

@@ -18,7 +18,7 @@ namespace Billow
         {
             if (b != of) { of = b; Clouds(b); next = 0; } if (Time.time < next && next - Time.time < 1) return; next = Time.time + 0.5f; if (!looked) { looked = true; field = AccessTools.Method(AccessTools.TypeByName("GroundBlastFx.Core.WindField"), "At"); }
             var cam = FlightCamera.fetch.mainCamera; if (cam == null) return; Vector3 p = cam.transform.position, up = (p - (Vector3)b.position).normalized, n = Vector3.ProjectOnPlane(b.transform.up, up).normalized, e = Vector3.Cross(up, n); Vector3 lu = c.LocalDir(up); sign = Vector3.Dot(c.LocalDir(e), Vector3.Cross(lu, Vector3.forward)) < 0 ? -1 : 1;
-            Vector3 w = Vector3.zero; bool got = false; if (field != null && b.atmosphere) try { w = (Vector3)field.Invoke(null, new object[] { b, p }); got = true; } catch { field = null; } ground = got ? new Vector2(Vector3.Dot(w, e), Vector3.Dot(w, n)) : new Vector2(1.6f, 0.8f); ground = Vector2.ClampMagnitude(ground * 0.30f, 5) * Options.wind;
+            Vector3 w = Vector3.zero; bool got = false; if (field != null && b.atmosphere) try { w = (Vector3)field.Invoke(null, new object[] { b, p }); got = true; } catch { field = null; } ground = got ? new Vector2(Vector3.Dot(w, e), Vector3.Dot(w, n)) : new Vector2(1.6f, 0.8f); ground = Vector2.ClampMagnitude(ground * Tune.windLow.v, 5) * Options.wind; if (Tune.windOwn.v > 0.5f && b.atmosphere) { float a = Tune.windTo.v * Mathf.Deg2Rad; ground = new Vector2(Mathf.Sin(a), Mathf.Cos(a)) * Tune.windSpeed.v; }
             float top = At(3000).magnitude; note = "wind ground " + ground.magnitude.ToString("0.0") + " m/s towards " + ((Mathf.Atan2(ground.x, ground.y) * 57.3f + 360) % 360).ToString("0") + " deg" + (got ? "" : " (own)") + ", 100 m " + At(100).magnitude.ToString("0.0") + ", 500 m " + At(500).magnitude.ToString("0.0") + ", 3 km " + top.ToString("0.0") + ", cloud layers " + layers.Count;
         }
         // east and north, m/s, h = metres above sea level
@@ -26,7 +26,7 @@ namespace Billow
         {
             if (of == null || !of.atmosphere) return Vector2.zero; float air = Mathf.Clamp01((float)((of.atmosphereDepth - h) / (0.35 * of.atmosphereDepth))); Vector2 low = ground * Mathf.Pow(Mathf.Clamp(h, 10, 400) / 10, 0.16f); float first = layers.Count > 0 ? layers[0].x : 2000, high;
             if (layers.Count == 0) high = Mathf.Min(6 + h * 0.001f, 26); else { high = layers[layers.Count - 1].y; for (int i = 0; i < layers.Count; i++) if (h < layers[i].x) { high = i == 0 ? layers[0].y : Mathf.Lerp(layers[i - 1].y, layers[i].y, Mathf.InverseLerp(layers[i - 1].x, layers[i].x, h)); break; } }
-            float t = Mathf.Pow(Mathf.InverseLerp(60, first, h), 0.75f); return Vector2.Lerp(low, new Vector2(Mathf.Clamp(high * 0.12f, -11, 11) * Options.wind, 0), t) * air;
+            float t = Mathf.Pow(Mathf.InverseLerp(60, first, h), 0.75f); return Vector2.Lerp(low, new Vector2(Mathf.Clamp(high * Tune.windHigh.v, -11, 11) * Options.wind, 0), t) * air;
         }
         public static Vector3 Local(Vector3d p, double radius) { double r = p.magnitude; Vector3 up = p / r, e = Vector3.Cross(up, Vector3.forward).normalized, n = Vector3.Cross(e, up); if (Vector3.Dot(n, Vector3.forward) < 0) n = -n; Vector2 w = At((float)(r - radius)); return e * (sign * w.x) + n * w.y; }
     }

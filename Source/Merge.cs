@@ -10,10 +10,12 @@ namespace Billow
         // The dust that a landing or a launch raises lives in the simulated cloud, the plume is a trail: they stood in each other with a hard edge between them (user, Duna, 2026-12-24).
         // Where the plume runs through that cloud it takes up its dust and moves with it, and eddies carry the colour on up the column. On a launch pad there is no dust: there the two already match
         internal static Color Dirt(Box b) { Color c = b.blast > 0 ? Color.Lerp(b.soot, b.earth, 0.45f) : Pale(b.earth); c.a = 1; return c; }
+        // the same hue for dust inside a thick plume, as bright as fine dust in the air really is. With the dark tone, right for thin dust over the ground, the foot of a white column was charcoal (user, 2026-12-25)
+        internal static Color Lofted(Box b) { Color c = Dirt(b); if (b.blast > 0) return c; c *= Mathf.Max(1, 0.68f / Mathf.Max(c.maxColorComponent, 0.02f)); c.a = 1; return c; }
         static Color Pale(Color e) { float top = Mathf.Max(e.maxColorComponent, 0.02f); Color c = e * (Mathf.Clamp(top * 1.5f, 0.25f, 0.33f) / top); float g = c.grayscale; return Color.Lerp(Color.Lerp(c, new Color(g, g, g), 0.22f), new Color(0.88f, 0.86f, 0.83f), 0.07f); }   // the cloud is soil and exhaust together, so it looks paler than the soil alone, but the hue is that of the soil: purple on Eve (user, 2026-12-24)
         void Mingle(Box b, float dt)
         {
-            if (!merge || b == null || b.dead || b.vac || b.pad != null || b.map == null || b.fade < 0.05f) return; float step = Mathf.Min(dt * 8, 0.4f); Color dirt = Dirt(b);
+            if (!merge || b == null || b.dead || b.vac || b.pad != null || b.map == null || b.fade < 0.05f) return; float step = Mathf.Min(dt * 8, 0.4f); Color dirt = Lofted(b);
             foreach (var t in trails)
             {
                 if (!t.exhaust || t.n.Count == 0) continue; int c = t.n.Count;
@@ -51,7 +53,7 @@ namespace Billow
                     int ia = from1[j] + i; Vector4 A = ball[ia]; float am = bit[ia].m; if (am <= 0) continue; Vector3 ago = bit[ia].go; float m = 0, top = 0, size = 0, life = 0; Vector3 go = Vector3.zero; Color ash = Color.clear; int takes = -1, whose = -1; float heavy = 0;
                     for (int k = 0; k < T; k++)
                     {
-                        if (k == j || whole[k].w < 0 || !t.exhaust && !trails[k].exhaust || !Touch(A, whole[k])) continue; int c = trails[k].n.Count, f = from1[k], pk = packs[k];
+                        if (k == j || whole[k].w < 0 || !t.exhaust && !trails[k].exhaust || t.exhaust && trails[k].exhaust && (t.torn || trails[k].torn) /* one blows the other away: Shove does that */ || !Touch(A, whole[k])) continue; int c = trails[k].n.Count, f = from1[k], pk = packs[k];
                         for (int g = 0; g < c; g += Pack, pk++)
                         {
                             if (!Touch(A, pack[pk])) continue; int e = Mathf.Min(g + Pack, c); tests += e - g;
@@ -59,7 +61,7 @@ namespace Billow
                         }
                     }
                     if (m <= 0) continue; go /= m; size /= m; life /= m; ash /= m; float share = m / (m + am), apart = (ago - go).magnitude, rate = 1.6f * Mathf.Max(apart - 3, 0) / Mathf.Max(A.w + size, 1), k1 = (1 - Mathf.Exp(-Mathf.Min(rate, 8) * step)) * share * Mathf.Clamp01(top * 2), calm = (1 - Mathf.Exp(-0.35f * step)) * share * top;
-                    var q = t.n[i]; Vector3 jet = Trail.Jet(ref q), want = ago + (go - ago) * k1; float was = 1 - q.mixed; q.mixed += (1 - q.mixed) * k1; if (was > 1e-4f) jet *= (1 - q.mixed) / was; q.vel = want - jet; q.grow *= 1 + 0.10f * k1; { float lost = 0.8f * share * share * Mathf.Max(k1, calm); if (whose >= 0) { var o2 = trails[whose].n[takes]; o2.soot += q.soot * lost; o2.wet += q.wet * lost; trails[whose].n[takes] = o2; } q.soot *= 1 - lost; q.wet *= 1 - lost; }   /* a thin trail in a big plume is taken up by it, it does not come out again at the far side */ q.ash = Color.Lerp(q.ash, ash, Mathf.Max(k1, calm)); q.sootLife = Mathf.Lerp(q.sootLife, Mathf.Max(life, q.sootLife * 0.6f), calm); t.n[i] = q; if (k1 > 0.01f) met++;
+                    var q = t.n[i]; Vector3 jet = Trail.Jet(ref q), want = ago + (go - ago) * k1; float was = 1 - q.mixed; q.mixed += (1 - q.mixed) * k1; if (was > 1e-4f) jet *= (1 - q.mixed) / was; q.vel = want - jet; q.grow *= 1 + 0.10f * k1; { float lost = 0.8f * share * share * Mathf.Max(k1, calm); if (whose >= 0) { var o1 = trails[whose].n[takes]; if (o1.soot + o1.wet < 0.1f * (q.soot + q.wet)) lost = 0; }   /* exhaust that cannot be seen takes up no smoke: it hung as a cloud in the middle of the jet (user, 2026-12-24) */ if (whose >= 0) { var o2 = trails[whose].n[takes]; o2.soot += q.soot * lost; o2.wet += q.wet * lost; trails[whose].n[takes] = o2; } q.soot *= 1 - lost; q.wet *= 1 - lost; }   /* a thin trail in a big plume is taken up by it, it does not come out again at the far side */ q.ash = Color.Lerp(q.ash, ash, Mathf.Max(k1, calm)); q.sootLife = Mathf.Lerp(q.sootLife, Mathf.Max(life, q.sootLife * 0.6f), calm); t.n[i] = q; if (k1 > 0.01f) met++;
                 }
             }
             mergeNote = many + " trails of " + all + ", " + met + " caught, " + tests + " tests, " + mergeWatch.Elapsed.TotalMilliseconds.ToString("0.00") + " ms";
