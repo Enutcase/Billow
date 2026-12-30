@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.3.1 (2026-12-30)
+
+**New**
+- Spilled fuel burns on after a crash, simulated as a fluid: a round pool when a craft comes straight down, a long streak when it comes in flat and fast. It lasts 8 to 20 seconds, by how much fuel there was. It needs oxygen in the air or oxidizer in the wreck, and only looks: it damages nothing.
+- Fuels of other mods, such as RealFuels: Billow looks through all installed engines, lists the fuels it does not know with a guess for their smoke, and asks once at the Space Center. Change them in the menu, page Fuels.
+- A menu page Crashes: burning fuel, dust and size of explosions, leaking tanks.
+- Tanks with oxidizer, hydrogen or methane vent a little white mist on the pad, with a puff now and then. At lift-off frost and flakes of ice come off them.
+- Control thrusters (RCS) blow thin, faint jets.
+- Engines light with a short sooty puff, and uneven wisps of smoke come off the rim of the nozzle after cut-off. Clean fuels show little.
+- Automatic quality (page Look, off by default): smoke is drawn coarser while the game is slower than you want, and finer again afterwards.
+- BDArmory: missiles smoke, warheads and bombs become Billow blasts, burning and leaking aircraft leave whole trails.
+
+**Better**
+- Torn tanks: most only let out a little smoke that drifts up, some sputter, few are violent. Gas leaves far slower and pushes the piece less. They leak only where a fuel line or tank broke, and small tanks are empty sooner.
+- Plumes of rockets with several engines grow out of the nozzles at ignition and follow a turn from the start. They used to appear at full length as a stiff bar.
+- Explosions kick up about half as much dust, and it is darker on Kerbin.
+- The first dust of an explosion on Duna has the colour of the ground. It was too pale.
+- Folds of a plume move with the exhaust; the plume is whole from far away.
+- Plumes of boosters and liquid engines no longer snap together, and no longer start with a straight cut at the nozzle.
+- Steam over water goes by the thrust of the whole craft, however many engines it has, and the thin outer steam dries up in patches.
+- Smoke of a tumbling engine spreads over the ground where it lands and stays there, and the next pass of the engine blows it away.
+- Plumes of several liquid engines widen into one, without strands that end or a waist below the engines.
+- Foam and mist after something hits the water reach out the way it came in, further the flatter and the faster.
+
+**Fixed**
+- Clouds and flames on a launch pad where nothing is launching: a joint reported as broken, or a part taken away, counted as a torn tank although the craft was whole (#1).
+- Black streak under the horizon towards a low sun (#2), and black squares in smoke at a dark horizon.
+- Engines that burn ethanol, Syntin, aniline, furfuryl, Tonka, UH25, NGNC or peroxide had no smoke (#3).
+- Trees and the horizon no longer show as an outline through thick smoke in front of them, most visible at low quality.
+- The flat white smoke of the game's own launch pads no longer shows next to Billow's.
+- Smooth crashes no longer switch themselves off after wrecks without a root part.
+
+The report (menu, page Report) now lists the running engines, what they burn and what Billow takes that for.
+
 ## 1.3.0 (2026-12-27)
 
 **Engine plumes**

@@ -33,7 +33,7 @@ namespace Billow
             foreach (var a in AppDomain.CurrentDomain.GetAssemblies()) { string n = a.GetName().Name; if (n == "LmpClient" || n == "LunaClient" || n == "DarkMultiPlayer") { off = true; UnityEngine.Debug.Log("[Billow] multiplayer: crashes run the normal way"); return; } }
             var made = AccessTools.Constructor(typeof(FlightState), new Type[0]); if (made == null) throw new Exception("no save hook"); h.Patch(made, prefix: new HarmonyMethod(typeof(Crash), nameof(Saving))); GameEvents.onGameSceneLoadRequested.Add(new Door().Shut);
             var m = AccessTools.Method(typeof(Part), "explode", new[] { typeof(float) }); var j = AccessTools.Method(typeof(Part), "OnPartJointBreak"); if (m == null || j == null) throw new Exception("not found");
-            h.Patch(m, prefix: new HarmonyMethod(typeof(Crash), nameof(Wait)) { priority = Priority.First }); h.Patch(j, prefix: new HarmonyMethod(typeof(Crash), nameof(Snap)) { priority = Priority.First }); foreach (var q in new[] { m, j }) h.Patch(q, prefix: new HarmonyMethod(typeof(Crash), nameof(Begin)) { priority = Priority.First - 1 }, finalizer: new HarmonyMethod(typeof(Crash), nameof(End)));
+            h.Patch(m, prefix: new HarmonyMethod(typeof(Crash), nameof(Wait)) { priority = Priority.First }); sees = true; h.Patch(j, prefix: new HarmonyMethod(typeof(Crash), nameof(Snap)) { priority = Priority.First }); foreach (var q in new[] { m, j }) h.Patch(q, prefix: new HarmonyMethod(typeof(Crash), nameof(Begin)) { priority = Priority.First - 1 }, finalizer: new HarmonyMethod(typeof(Crash), nameof(End)));
             var u = AccessTools.Method(typeof(Vessel), "Unload"); if (u != null) h.Patch(u, prefix: new HarmonyMethod(typeof(Crash), nameof(Leaves))); var w = AccessTools.Method(typeof(PartBuoyancy), "FixedUpdate"); if (w != null) try { h.Patch(w, transpiler: new HarmonyMethod(typeof(Crash), nameof(Sea))); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] crashes into water run the normal way: " + e.Message); }
             var hit = AccessTools.Method(typeof(Part), "OnCollisionEnter"); if (hit != null) try { h.Patch(hit, prefix: new HarmonyMethod(typeof(Core), nameof(Core.Bump))); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] hard hits: " + e.Message); }
             // Dynamic Battery Storage counts the whole power supply of every craft again each time any craft changes: only the one that changed, and once per frame, is enough
@@ -68,9 +68,10 @@ namespace Billow
             }
         }
         static bool Leaves(Vessel __instance) { if (fated.Count == 0) return true; try { Fates(__instance); } catch (Exception e) { UnityEngine.Debug.LogWarning("[Billow] wreckage: " + e.Message); } return __instance != null && __instance.state != Vessel.State.DEAD && __instance.parts.Count > 0; }
+        static readonly HashSet<int> blasted = new HashSet<int>(); static bool sees; internal static bool Blasted(Part p) => !sees || blasted.Contains(p.GetInstanceID());   // it exploded, and was not just taken away. If the hook is missing, every part counts
         static bool Wait(Part __instance, float __0)
         {
-            Doom(__instance);
+            if (__instance != null) { if (blasted.Count > 500) blasted.Clear(); blasted.Add(__instance.GetInstanceID()); } Doom(__instance);
             if (!Ours(__instance)) return true; if (!waiting.Add(__instance)) { foreach (var q in due) if (q.part == __instance && q.drown) { q.drown = false; q.offset = __0; } return false; }
             due.Add(new Due { part = __instance, offset = __0, high = High(__instance), since = Time.unscaledTime }); queued++; most = Mathf.Max(most, due.Count); return false;
         }
@@ -98,6 +99,10 @@ namespace Billow
         static float paused = -1; static void Resume() { if (paused < 0) return; paused = -1; UnityEngine.Scripting.GarbageCollector.GCMode = UnityEngine.Scripting.GarbageCollector.Mode.Enabled; }   // spreading it over frames with CollectIncremental was tried: two stalls of 250 ms instead of one of 120
         static float busySince;
         public static void Tick() { try { if (fated.Count > 0) Fates(null); Work(false); } catch (Exception e) { now = false; Resume(); Fault(e); } }
+        // A wreck whose root part is gone already: the game looks for a cabin from the root on and stops with an error, half way through the death of the next part. It gets a living one first
+        static void Rooted(Vessel v) { if (v == null || v.parts == null || v.rootPart != null && v.rootPart.State != PartStates.DEAD) return; foreach (var p in v.parts) if (p != null && p.State != PartStates.DEAD) { v.rootPart = p; return; } }
+        // An error of the game over one part is no fault of the queue. Three of them switched smooth crashes off until the next start (2026-12-27)
+        static int stumbles; static void Stumble(Exception e) { if (stumbles++ < 3) UnityEngine.Debug.Log("[Billow] a part of a wreck could not be destroyed cleanly: " + e.Message + " " + (e.StackTrace ?? "").Split('\n')[0].Trim()); }
         static void Work(bool all)
         {
             if (paused >= 0 && (Time.unscaledTime - paused > 4 || Time.unscaledTime - quiet > 1.5f)) Resume();
@@ -107,9 +112,9 @@ namespace Billow
                 while (due.Count > 0 && watch.Elapsed.TotalMilliseconds < share)
                 {
                     int best = -1, least = int.MaxValue; float rich = -1; for (int i = due.Count - 1; i >= 0; i--) { var p = due[i].part; if (p == null || p.State == PartStates.DEAD) { due.RemoveAt(i); best--; continue; } int n = Held(p); float f = Fuel(p); if (n < least || n == least && f >= rich) { least = n; rich = f; best = i; } }
-                    if (best < 0) break; var d = due[best]; due.RemoveAt(best); longest = Mathf.Max(longest, Time.unscaledTime - d.since); string nm = d.part.name; double t0 = watch.Elapsed.TotalMilliseconds; try { Sank(d); if (d.drown) d.part.Die(); else d.part.explode(d.offset); } catch (Exception e) { Fault(e); } t0 = watch.Elapsed.TotalMilliseconds - t0; if (t0 > 15 && slow.Length < 900) slow += nm + " " + t0.ToString("0") + " ms, held " + least + "; ";
+                    if (best < 0) break; var d = due[best]; due.RemoveAt(best); longest = Mathf.Max(longest, Time.unscaledTime - d.since); string nm = d.part.name; double t0 = watch.Elapsed.TotalMilliseconds; try { Sank(d); Rooted(d.part.vessel); if (d.drown) d.part.Die(); else d.part.explode(d.offset); } catch (Exception e) { Stumble(e); } t0 = watch.Elapsed.TotalMilliseconds - t0; if (t0 > 15 && slow.Length < 900) slow += nm + " " + t0.ToString("0") + " ms, held " + least + "; ";
                 }
-                while (due.Count == 0 && loose.Count > 0 && watch.Elapsed.TotalMilliseconds < share) { var d = loose[0]; loose.RemoveAt(0); var p = d.part; if (p == null || p.State == PartStates.DEAD || p.vessel == null || p.parent == null) continue; splits++; try { p.OnPartJointBreak(d.offset); } catch (Exception e) { Fault(e); } }
+                while (due.Count == 0 && loose.Count > 0 && watch.Elapsed.TotalMilliseconds < share) { var d = loose[0]; loose.RemoveAt(0); var p = d.part; if (p == null || p.State == PartStates.DEAD || p.vessel == null || p.parent == null) continue; splits++; try { Rooted(p.vessel); p.OnPartJointBreak(d.offset); } catch (Exception e) { Stumble(e); } }
             }
             finally
             {

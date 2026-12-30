@@ -34,8 +34,9 @@ namespace Billow
             }
             Fuel f; string k; if (e.part.partInfo != null && parts.TryGetValue(e.part.partInfo.name.Replace('_', '.'), out k) && all.TryGetValue(k, out f)) return f;
             bool lf = false, ox = false, h2 = false, ch4 = false, air = false, solid = false, mono = false;
-            foreach (var p in e.propellants) switch (p.name)
+            Rules.Load(); foreach (var p in e.propellants) switch (p.name)
                 {
+                    default: Burns b; if (ModFuels.Breathes(p.name)) air = true; if (Burn.ox.Contains(p.name)) ox = true; if (Burn.what.TryGetValue(p.name, out b)) switch (b.fuel) { case "kerolox": lf = true; break; case "methalox": ch4 = true; break; case "hydrolox": h2 = true; break; case "solid": solid = true; break; case "hypergolic": mono = true; break; } break;   // ethanol, aniline, Tonka ... of RealFuels: their engines had no smoke at all (GitHub issues 3 and 4)
                     case "SolidFuel": case "PSPC": case "HTPB": case "PBAN": case "HNIW": solid = true; break; case "LiquidFuel": case "Kerosene": lf = true; break; case "Oxidizer": case "LqdOxygen": ox = true; break;
                     case "LqdHydrogen": h2 = true; break; case "LqdMethane": ch4 = true; break; case "IntakeAir": case "IntakeAtm": air = true; break; case "MonoPropellant": case "Hydrazine": case "Aerozine50": case "MMH": case "UDMH": mono = true; break;
                 }

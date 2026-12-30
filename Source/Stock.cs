@@ -25,16 +25,25 @@ namespace Billow
             }
             list.Clear(); hidden.RemoveWhere(r => r == null);
         }
+        // The game's own launch pads puff flat white smoke that no light reaches: at night it shone beside Billow's cloud (user, 2026-12-28). Ground FX takes it away as well, but not everybody has that
+        static readonly HashSet<ParticleSystemRenderer> pads = new HashSet<ParticleSystemRenderer>(); static float padNext;
+        static void Pads()
+        {
+            if (!Core.Working || !Options.pad) { PadsBack(); return; } if (Time.unscaledTime < padNext) return; padNext = Time.unscaledTime + 3;
+            pads.RemoveWhere(r => r == null); foreach (var fx in UnityEngine.Object.FindObjectsOfType<LaunchPadFX>()) foreach (var r in fx.GetComponentsInChildren<ParticleSystemRenderer>(true)) if (!r.forceRenderingOff) { r.forceRenderingOff = true; pads.Add(r); }
+        }
+        static void PadsBack() { foreach (var r in pads) if (r != null) r.forceRenderingOff = false; pads.Clear(); padNext = 0; }
         static bool Ours(ModuleEngines e) { if (e == null) return false; Fuel f = Fuel.Of(e); return f != null && !Options.noTrail.Contains(f.name); }
         public static void Tick()
         {
             try
             {
-                if (!Core.Working || !Options.engines) { Restore(); return; } if (Time.unscaledTime >= next) { next = Time.unscaledTime + 0.5f; Scan(); }
+                Pads(); if (!Core.Working || !Options.engines) { Engines(); return; } if (Time.unscaledTime >= next) { next = Time.unscaledTime + 0.5f; Scan(); }
                 foreach (var q in found) { var r = q.Key; if (r == null) continue; if (Ours(q.Value)) { if (!r.forceRenderingOff) r.forceRenderingOff = true; hidden.Add(r); } else if (hidden.Remove(r)) r.forceRenderingOff = false; }
             }
             catch (Exception e) { if (!told) { told = true; Debug.LogWarning("[Billow] engines' own smoke: " + e); } }
         }
-        public static void Restore() { foreach (var r in hidden) if (r != null) r.forceRenderingOff = false; hidden.Clear(); found.Clear(); next = 0; }
+        public static void Restore() { PadsBack(); Engines(); }
+        static void Engines() { foreach (var r in hidden) if (r != null) r.forceRenderingOff = false; hidden.Clear(); found.Clear(); next = 0; }
     }
 }

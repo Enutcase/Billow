@@ -19,8 +19,8 @@ namespace Billow
         internal static int Leaks => Mathf.Min(Keep ? 40 : 10, Mathf.RoundToInt(Tune.burnMost.v));                   // pieces of wreckage that burn at once
         internal static int Tile(int squares) => Room > 2048 ? Mathf.Clamp(40000000 / Mathf.Max(squares, 1), 1002, 4002) : 1002;   // room for the pieces that one square of 16 x 16 dots can hold, and one more. Never over 160 MB in all, however sharp the picture
         // the picture of the smoke
-        internal static float Share(float usual, int high) => Cut(Tune.keepPicture) ? Mathf.Min(0.34f, 360f / Mathf.Max(high, 1)) : Mathf.Min(usual * Tune.picture.v, 1);   // of the screen; in Performance mode never more than 360 rows, so a larger screen costs no more smoke
-        internal static float Step(float usual) => Cut(Tune.keepSteps) ? 1.9f : Mathf.Max(usual * Tune.stride.v, 0.5f);   // shorter ones could keep the graphics card busy so long that Windows restarts it
+        internal static float Share(float usual, int high) => Auto.Share * Share0(usual, high); static float Share0(float usual, int high) => Cut(Tune.keepPicture) ? Mathf.Min(0.34f, 360f / Mathf.Max(high, 1)) : Mathf.Min(usual * Tune.picture.v, 1);   // of the screen; in Performance mode never more than 360 rows, so a larger screen costs no more smoke
+        internal static float Step(float usual) => Mathf.Min(Auto.Step * Step0(usual), Mathf.Max(2.4f, Step0(usual))); static float Step0(float usual) => Cut(Tune.keepSteps) ? 1.9f : Mathf.Max(usual * Tune.stride.v, 0.5f);   // shorter ones could keep the graphics card busy so long that Windows restarts it
         internal static Vector4 Shader(int room) => new Vector4(Cut(Tune.keepShade) ? 1 : 0, Cut(Tune.keepFar) ? 2 : Tune.rays.v, room, 0);   // simpler shadows; rays for each point of a far cloud; room in a square
     }
 }

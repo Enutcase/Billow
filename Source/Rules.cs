@@ -25,7 +25,7 @@ namespace Billow
                 }
             }
             catch (Exception e) { bad = true; Debug.LogWarning("[Billow] SmokeRules.cfg: " + e.Message); }
-            streams = Mathf.Clamp(streams, 0, 8); spin1 = Mathf.Max(spin1, spin0 + 0.01f); fullAt = Mathf.Max(fullAt, startsAt + 0.01f); pitch = Mathf.Max(pitch, 20); own = new[] { colours, screws }; if (stuff.Count == 0) stuff.Add(new Stuff { name = "aluminium", colour = new Color(1, 0.74f, 0.26f), strength = 0.75f }); foreach (string k in Fuel.Names) Fuel.Named(k).Mark(); foreach (var s in stuff) Tune.Material(s); Tune.FromFile(); Apply(); note = stuff.Count + " materials";
+            ModFuels.Apply(); streams = Mathf.Clamp(streams, 0, 8); spin1 = Mathf.Max(spin1, spin0 + 0.01f); fullAt = Mathf.Max(fullAt, startsAt + 0.01f); pitch = Mathf.Max(pitch, 20); own = new[] { colours, screws }; if (stuff.Count == 0) stuff.Add(new Stuff { name = "aluminium", colour = new Color(1, 0.74f, 0.26f), strength = 0.75f }); foreach (string k in Fuel.Names) Fuel.Named(k).Mark(); foreach (var s in stuff) Tune.Material(s); Tune.FromFile(); Apply(); note = stuff.Count + " materials";
         }
         static bool[] own; static bool fileFirst;
         // the menu on top of what the file says: the advanced settings, then the two switches

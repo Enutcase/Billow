@@ -40,6 +40,7 @@ namespace Billow
         public static readonly Knob dayLow = N("light.lowSun",     Section.Light, "Sky light with a low sun", 0.32f, 0,    1,  0, 2,  When.Live, "How bright shaded smoke stays at sunrise and sunset.");
         public static readonly Knob dusk   = N("light.dusk",       Section.Light, "Colours of dusk",          3,     0,    6,  0, 12, When.Live, "How strongly the bright side of an evening sky colours the smoke.", 1);
         public static readonly Knob flames = N("light.flames",     Section.Light, "Engine flames light the smoke", 1, 0,   3,  0, 8,  When.Live, "Best seen at night.");
+        public static readonly Knob glow   = N("light.glow",       Section.Light, "Glow of hot smoke",        1,     0,    2,  0, 4,  When.Live, "Behind the nozzle. Turn it down if a contrasty TUFX profile bleaches the plume to white.");
         public static readonly Knob shadow = N("light.shadow",     Section.Light, "Shadow of smoke",          0.85f, 0,    1,  0, 1,  When.Live, "How dark smoke makes the ground. Needs the switch Smoke shadows.");
 
         // ----- smoke in general -----
@@ -62,6 +63,11 @@ namespace Billow
         public static readonly Knob fan         = N("engine.fan",    Section.Engines, "Booster smoke high up spreads", 1, 0, 2, 0, 5,  When.Live, "Above about 15 km.");
         public static readonly Knob rise        = N("engine.rise",   Section.Engines, "Hot smoke rises",         1, 0,    3, 0, 10,    When.New,  "Also of burning wreckage.");
         // ----- explosions -----
+        public static readonly Knob firstPuff   = N("engine.first",  Section.Engines, "First puff of an engine",  1, 0,    2, 0, 5,     When.New,  "Soot for half a second when it lights. Clean fuels show little.");
+        public static readonly Knob wisp        = N("engine.wisp",   Section.Engines, "Last wisp of an engine",   1, 0,    3, 0, 8,     When.New,  "Smoke from the nozzle after cut-off, for some two seconds.");
+        public static readonly Knob frost       = N("engine.frost",  Section.Engines, "Cold tanks vent",          1, 0,    3, 0, 8,     When.New,  "White mist from tanks with oxidizer, hydrogen or methane while the craft stands. Stops when its engines light.");
+        public static readonly Knob shed        = N("engine.shed",   Section.Engines, "Frost shaken off at lift-off", 1, 0, 3, 0, 8,     When.New,  "Mist and flakes of ice from cold tanks that have stood on the pad.");
+        public static readonly Knob thruster    = N("engine.rcs",    Section.Engines, "Puffs of control thrusters", 1, 0,  3, 0, 8,     When.New,  "RCS.");
         public static readonly Knob blastSize  = N("blast.size",     Section.Blasts, "Size",                     1, 0.3f, 2, 0.1f, 4,  When.New,  "Only the look: what breaks stays the same.");
         public static readonly Knob blastLast  = N("blast.lasts",    Section.Blasts, "Fire lasts",               1, 0.3f, 3, 0.1f, 6,  When.New,  "");
         public static readonly Knob fireBright = N("blast.fire",     Section.Blasts, "Brightness of the fire",   1, 0,    2, 0, 4,     When.New,  "0: only smoke.");
@@ -74,14 +80,19 @@ namespace Billow
         public static readonly Knob lumpsUp    = N("blast.lumps",    Section.Blasts, "Lumps of earth",           1, 0,    2, 0, 4,     When.New,  "How many fly out, each with its trail of dirt. Needs air.");
         public static readonly Knob curtain    = N("blast.curtain",  Section.Blasts, "Curtain of dirt, thickness", 1, 0,  3, 0, 10,    When.New,  "The sheet of earth that bursts out, with and without air.");
         public static readonly Knob dirtLast   = N("blast.dustLast", Section.Blasts, "Fine dust hangs",          1, 0.2f, 4, 0.05f, 15, When.New, "The dust that is left when the dirt has come down.");
+        public static readonly Knob blastDust  = N("blast.dustThick", Section.Blasts, "Dust kicked up",          1, 0,    2.5f, 0, 5,  When.New,  "How much soil the foot of an explosion takes along.");
         public static readonly Knob shaken     = N("blast.shaken",   Section.Blasts, "Dust shaken off the ground", 1, 0,  3, 0, 10,    When.New,  "The thin sheet behind the shock wave of a strong blast.");
         public static readonly Knob flash      = N("blast.flash",    Section.Blasts, "Flash and sparks without air", 1, 0, 2, 0, 4,    When.New,  "How bright.");
         // ----- wreckage -----
         public static readonly Knob burnChance = N("wreck.chance",   Section.Wrecks, "Torn tanks burn, chance",  1, 0,    1.25f, 0, 2,  When.New,  "0: never.");
         public static readonly Knob burnMost   = N("wreck.most",     Section.Wrecks, "Burn at once, at most",    40, 0,   40, 0, 40,    When.New,  "Never more than 10, or 40 with Keep all smoke.", 0);
         public static readonly Knob burnLast   = N("wreck.lasts",    Section.Wrecks, "They burn for",            1, 0.3f, 3, 0.1f, 10, When.New,  "Longer also means a weaker jet: it is the same fuel.");
+        public static readonly Knob burnForce  = N("wreck.force",    Section.Wrecks, "How hard it shoots out",   1, 0.2f, 3, 0.1f, 6,  When.Live, "Speed of what leaves a torn tank. More also pushes loose wreckage harder.");
         public static readonly Knob burnPush   = N("wreck.push",     Section.Wrecks, "Push of the jet",          1, 0,    2, 0, 5,     When.New,  "CHANGES THE FLIGHT: moves loose wreckage, never a craft you can fly.");
         public static readonly Knob burnBlow   = N("wreck.blows",    Section.Wrecks, "Chance that they blow up", 1, 0,    1.5f, 0, 3,  When.New,  "CHANGES THE FLIGHT: destroys loose wreckage, never a craft you can fly.");
+        public static readonly Knob poolMany   = N("wreck.fires",    Section.Wrecks, "Burning fuel on the ground", 1, 0,  2, 0, 4,     When.New,  "How large the burning pool or streak is after a crash. 0: none.");
+        public static readonly Knob poolLast   = N("wreck.firesLast", Section.Wrecks, "It burns for",           1, 0.2f, 2, 0.05f, 3, When.New, "At 1: 8 to 20 seconds, by how much fuel there was. Never longer than 20.");
+        public static readonly Knob poolHard   = N("wreck.firesHard", Section.Wrecks, "How violently it burns", 1, 0.3f, 2, 0.1f, 4,  When.Live, "");
         public static readonly Knob crashMs    = N("wreck.frame",    Section.Wrecks, "Crash time in one frame, ms", 8, 2, 30, 1, 200,  When.Live, "Lower: smoother, parts break a little later. Needs Smooth crashes.", 0);
         // ----- dust and water -----
         public static readonly Knob dust       = N("dust.thick",     Section.Dust, "Dust of wheels and slides", 1, 0,    3, 0, 10,    When.New,  "Also touchdowns, and what blasts throw up where there is no air.");
@@ -137,6 +148,9 @@ namespace Billow
             R(Section.Engines, "engine.hold",    "Full thickness, share of its life", () => Trail.hold, x => Trail.hold = x,    0, 0.6f, 0, 0.9f, When.Live, "After that it begins to clear.");
             R(Section.Engines, "engine.flame",   "Glowing stretch of boosters", () => Trail.flameLong, x => Trail.flameLong = x, 0, 0.12f, 0, 0.5f, When.New, "Metres for each root of a newton: 0.047 is 165 m behind a Shuttle.", 3);
             R(Section.Engines, "engine.pillar",  "Pillar under a hovering craft", () => Trail.cone,    x => Trail.cone = x,      0.05f, 0.3f, 0.02f, 1, When.Live, "Its width.");
+            R(Section.Engines, "engine.flow", "Folds move with the exhaust", () => Trail.flow, x => Trail.flow = x, 0, 1, 0, 1, When.New, "0: they hang in the air where the engine passed. 1: as fast as the gas, near the nozzle drawn out into threads.");
+            R(Section.Engines, "bda.trail", "BDArmory missiles, smoke", () => Bda.trail, x => Bda.trail = x, 0, 2, 0, 4, When.New, "0: BDArmory draws its own trail.");
+            R(Section.Blasts, "bda.blast", "BDArmory warheads, size", () => Bda.blast, x => Bda.blast = x, 0, 2, 0, 3, When.New, "0: Volumetric Explosion FX draws them. Nuclear ones it always draws.");
             R(Section.Engines, "engine.eddies",  "Eddies along the edge",       () => Trail.rolls,     x => Trail.rolls = x,     0, 2, 0, 4, When.Live, "Curls that roll up where the plume meets the air.");
             R(Section.Engines, "engine.through", "Thrust blows through smoke",  () => Core.bore ? 1 : 0, x => Core.bore = x > 0.5f, 0, 1, 0, 1, When.Live, "Also from engines high above the cloud.", 0).kind = Kind.Switch;
             R(Section.Smoke,   "smoke.mix",      "Trails mix where they touch", () => Core.merge ? 1 : 0, x => Core.merge = x > 0.5f, 0, 1, 0, 1, When.Live, "Off: they pass through each other.", 0).kind = Kind.Switch;

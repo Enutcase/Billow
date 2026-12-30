@@ -44,6 +44,11 @@ namespace Billow
         static string N(float v, string f = "0.0") => v.ToString(f, C);
         static string Clean(string s) { string u = Environment.UserName; return string.IsNullOrEmpty(u) || u.Length < 3 ? s : s.Replace(u, "<user>"); }   // log lines can hold the Windows user name
 
+        static void Engines(StringBuilder o, Core c)
+        {
+            o.AppendLine("Engines at the end"); int n = 0; if (FlightGlobals.ready) foreach (var v in FlightGlobals.VesselsLoaded) { if (v == null || v.parts == null) continue; foreach (var p in v.parts) foreach (var m in p.FindModulesImplementing<ModuleEngines>()) { if (!m.EngineIgnited || n++ >= 30) continue; Fuel f = Fuel.Of(m); o.AppendLine((p.partInfo != null ? p.partInfo.name : p.name) + ", " + v.situation + ", " + string.Join(" + ", m.propellants.Select(x => x.name)) + " = " + (f == null ? "no smoke" : f.name) + ", " + N(m.finalThrust) + " kN"); } }
+            if (n == 0) o.AppendLine("none running"); var a = FlightGlobals.ActiveVessel; if (a != null) o.AppendLine("air pressure " + (a.staticPressurekPa / 101.325).ToString("0.00000", C) + " atm (smoke needs " + Options.thin.ToString("0.0000", C) + ")"); if (c != null) o.AppendLine("burning leaks: now " + c.leaks.Count + ", so far " + c.leaked + "; joints broken without a tear " + c.ripsWhole); o.AppendLine();
+        }
         public void Finish(string early)
         {
             if (done) return; done = true; var c = Core.me; int pw = c != null ? c.PictureW : 0, ph = c != null ? c.PictureH : 0; Restore();
@@ -60,7 +65,7 @@ namespace Billow
                 Action<string, bool> S = (n, v) => o.Append(n + (v ? " on, " : " OFF, ")); S("engine smoke", Options.engines); S("pad cloud", Options.pad); S("ground dust", Options.dust); S("re-entry trails", Options.air); S("explosions", Options.blasts); S("shadows", Options.shadows); S("splashes", Options.splash); S("late sound", Options.lateSound); S("coloured smoke", Options.colours); S("corkscrews", Options.screws);
                 o.AppendLine("fuels without a trail: " + (Options.noTrail.Count == 0 ? "none" : string.Join(", ", Options.noTrail))); o.Append(Tune.Told()); o.AppendLine();
                 o.AppendLine("Every second. cpu = Billow's own work on the processor; pieces = parts of trails on the graphics card; box = pad or blast cloud; steps = average for each ray through smoke; past = share of those rays that went past the step limit; - = no smoke in view"); o.AppendLine(string.Format("{0,4} {1,8} {2,8} {3,7} {4,7} {5,7} {6,5} {7,7} {8,9} {9,8} {10,10} {11,7}", "s", "ms", "worst", "cpu ms", "pieces", "trails", "box", "steps", "past %", "quality", "height m", "m/s")); o.Append(rows).AppendLine();
-                o.AppendLine("Billow in the log"); foreach (string s in log) o.AppendLine(Clean(s)); o.AppendLine();
+                Engines(o, c); if (ModFuels.list.Count > 0) o.AppendLine("Fuels of other mods: " + string.Join(", ", ModFuels.list.Select(x => x.name + " = " + x.As + (x.choice == null ? x.sure ? " (guess)" : " (guess, not sure)" : " (chosen)")))).AppendLine(); o.AppendLine("Billow in the log"); foreach (string s in log) o.AppendLine(Clean(s)); o.AppendLine();
                 string game = KSPUtil.ApplicationRootPath + "GameData"; o.AppendLine("Mod folders"); o.AppendLine(Clean(string.Join(", ", Directory.GetDirectories(game).Select(Path.GetFileName))));
                 string name = "Report " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", C) + ".txt"; Directory.CreateDirectory(game + "/Billow/PluginData"); File.WriteAllText(game + "/Billow/PluginData/" + name, last = o.ToString()); lastName = name; ScreenMessages.PostScreenMessage("Billow report saved", 3);
             }
